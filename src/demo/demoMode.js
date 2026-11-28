@@ -8,8 +8,8 @@
  * It is deliberately OFF under Vitest (`MODE === 'test'`) so the existing
  * Supabase-mocked tests keep exercising the real service code paths.
  *
- * Values used by the demo store are TODAY's `supabase/schema.sql` values
- * (`reporter_id`, UPPERCASE enums) — no contract guessing.
+ * Values used by the demo store match the canonical `supabase/schema.sql`
+ * (`created_by`, lowercase enums) — no contract guessing.
  */
 
 const env = import.meta.env || {}

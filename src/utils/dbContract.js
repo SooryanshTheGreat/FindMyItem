@@ -1,19 +1,19 @@
 /**
  * Database contract — single source of truth for table names, column names and
- * enum values used by the Items / Matching / Claims code.
+ * enum values used by the Items / Matching code.
  *
- * CURRENT VALUES ARE THE LEGACY ONES from `supabase/schema.sql`
- * (`reporter_id`, UPPERCASE enums, `claims.status`, no `matches` DDL).
- * Nothing here is aspirational: when Member 1 publishes the finalized contract,
- * change the values in this file only — see the migration checklist in
- * `HANDOFF_MEMBER2.md`.
+ * CANONICAL: values below mirror `supabase/schema.sql` (the contract owned by
+ * Member 1) — lowercase enums, `items.created_by` / `photo_url` /
+ * `date_lost_or_found` / `hidden_details`, `claims.claim_status`.
+ *
+ * If the database contract changes, change it here only.
  */
 
 /**
  * Identifies which contract revision these values describe.
- * @type {'legacy-schema-sql'}
+ * @type {'canonical-schema-sql'}
  */
-export const CONTRACT_VERSION = 'legacy-schema-sql'
+export const CONTRACT_VERSION = 'canonical-schema-sql'
 
 /* -------------------------------------------------------------------------- */
 /* Tables                                                                      */
@@ -21,15 +21,13 @@ export const CONTRACT_VERSION = 'legacy-schema-sql'
 
 export const TABLES = Object.freeze({
   PROFILES: 'profiles',
+  PROFILES_PUBLIC_VIEW: 'profiles_public_view',
   ITEMS: 'items',
+  ITEMS_PUBLIC_VIEW: 'items_public_view',
   CLAIMS: 'claims',
   HANDOVERS: 'handovers',
+  HANDOVERS_MINE_VIEW: 'handovers_mine',
   AUDIT_LOGS: 'audit_logs',
-  /**
-   * NOTE: no DDL for this table exists in `supabase/schema.sql`. The name is
-   * recorded here so `matchingService` has one place to point at; the shape
-   * (columns, unique key, status values, RLS) is UNCONFIRMED — Member 1.
-   */
   MATCHES: 'matches',
 })
 
@@ -45,16 +43,17 @@ export const ITEM_COLUMNS = Object.freeze({
   DESCRIPTION: 'description',
   COLOR: 'color',
   BRAND: 'brand',
-  DATE_REPORTED: 'date_reported',
+  DATE_REPORTED: 'date_lost_or_found',
   LOCATION: 'location',
-  IMAGE_URL: 'image_url',
-  /** Owning user column. Legacy schema.sql calls this `reporter_id`. */
-  OWNER: 'reporter_id',
+  IMAGE_URL: 'photo_url',
+  /** Owning user column. */
+  OWNER: 'created_by',
   STATUS: 'status',
-  PRIVATE_DETAILS: 'private_details',
+  PRIVATE_DETAILS: 'hidden_details',
   TAG_NUMBER: 'tag_number',
   SHELF_LOCATION: 'shelf_location',
   CREATED_AT: 'created_at',
+  UPDATED_AT: 'updated_at',
 })
 
 /**
@@ -64,7 +63,7 @@ export const ITEM_COLUMNS = Object.freeze({
 export const ITEM_OWNER_COLUMN = ITEM_COLUMNS.OWNER
 
 /**
- * PostgREST embed for the owning profile, e.g. `profiles!reporter_id`.
+ * PostgREST embed for the owning profile, e.g. `profiles!created_by`.
  * @type {string}
  */
 export const ITEM_OWNER_EMBED = `profiles!${ITEM_COLUMNS.OWNER}`
@@ -73,11 +72,11 @@ export const CLAIM_COLUMNS = Object.freeze({
   ID: 'id',
   ITEM_ID: 'item_id',
   CLAIMANT_ID: 'claimant_id',
-  /** Legacy schema.sql names this `status`; the finalized contract uses `claim_status`. */
-  STATUS: 'status',
-  ANSWERS: 'answers',
-  ADMIN_REMARKS: 'admin_remarks',
+  STATUS: 'claim_status',
+  /** Claimant-submitted evidence (the only free-text column on `claims`). */
+  ANSWERS: 'verification_notes',
   CREATED_AT: 'created_at',
+  UPDATED_AT: 'updated_at',
 })
 
 export const HANDOVER_COLUMNS = Object.freeze({
@@ -85,21 +84,23 @@ export const HANDOVER_COLUMNS = Object.freeze({
   ITEM_ID: 'item_id',
   CLAIM_ID: 'claim_id',
   CUSTODIAN_ID: 'custodian_id',
-  RECIPIENT_ID: 'recipient_id',
-  HANDOVER_CODE: 'handover_code',
-  ID_VERIFIED: 'id_verified',
-  TIMESTAMP: 'timestamp',
+  HANDOVER_CODE: 'handover_code_hash',
+  STATUS: 'handover_status',
+  USED: 'used',
+  USED_AT: 'used_at',
+  EXPIRES_AT: 'expires_at',
+  HANDED_OVER_AT: 'handed_over_at',
+  CREATED_AT: 'created_at',
 })
 
 export const AUDIT_COLUMNS = Object.freeze({
   ID: 'id',
-  ITEM_ID: 'item_id',
-  USER_ID: 'user_id',
+  ACTOR: 'actor_id',
   ACTION: 'action',
-  PREVIOUS_STATUS: 'previous_status',
-  NEW_STATUS: 'new_status',
-  REMARKS: 'remarks',
-  TIMESTAMP: 'timestamp',
+  ENTITY_TYPE: 'entity_type',
+  ENTITY_ID: 'entity_id',
+  DETAILS: 'details',
+  TIMESTAMP: 'created_at',
 })
 
 export const PROFILE_COLUMNS = Object.freeze({
@@ -111,16 +112,16 @@ export const PROFILE_COLUMNS = Object.freeze({
 })
 
 /**
- * Match table columns. UNCONFIRMED: `score` vs `confidence_score`, whether
- * `breakdown` exists, and the unique key are all Member 1's decision.
+ * Canonical `matches` columns. There is no `breakdown` column and no unique
+ * constraint on (lost_item_id, found_item_id) in `schema.sql` — see
+ * `docs/` notes in the sprint report for the index still required.
  */
 export const MATCH_COLUMNS = Object.freeze({
   ID: 'id',
   LOST_ITEM_ID: 'lost_item_id',
   FOUND_ITEM_ID: 'found_item_id',
-  SCORE: 'score',
-  STATUS: 'status',
-  BREAKDOWN: 'breakdown',
+  SCORE: 'confidence_score',
+  STATUS: 'match_status',
 })
 
 /* -------------------------------------------------------------------------- */
@@ -128,32 +129,29 @@ export const MATCH_COLUMNS = Object.freeze({
 /* -------------------------------------------------------------------------- */
 
 export const ITEM_TYPES = Object.freeze({
-  LOST: 'LOST',
-  FOUND: 'FOUND',
+  LOST: 'lost',
+  FOUND: 'found',
 })
 
 export const ITEM_STATUSES = Object.freeze({
-  REPORTED: 'REPORTED',
-  IN_CUSTODY: 'IN_CUSTODY',
-  CLAIMED: 'CLAIMED',
-  RETURNED: 'RETURNED',
-  DISPOSED: 'DISPOSED',
+  REPORTED: 'reported',
+  IN_CUSTODY: 'in_custody',
+  CLAIMED: 'claimed',
+  RETURNED: 'returned',
+  DISPOSED: 'disposed',
 })
 
-/**
- * Legacy `claims.status` values. The finalized contract's `cancelled` state
- * does NOT exist in schema.sql, so it is deliberately not listed here.
- */
+/** Canonical `claim_status` enum values. */
 export const CLAIM_STATUSES = Object.freeze({
-  PENDING: 'PENDING',
-  APPROVED: 'APPROVED',
-  REJECTED: 'REJECTED',
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
 })
 
 export const MATCH_STATUSES = Object.freeze({
-  SUGGESTED: 'SUGGESTED',
-  CONFIRMED: 'CONFIRMED',
-  DISMISSED: 'DISMISSED',
+  SUGGESTED: 'suggested',
+  CONFIRMED: 'confirmed',
+  DISMISSED: 'dismissed',
 })
 
 export const ROLES = Object.freeze({
@@ -167,9 +165,9 @@ export const ROLES = Object.freeze({
 /* -------------------------------------------------------------------------- */
 
 /**
- * Bucket referenced by `itemService` uploads. No bucket or `storage.objects`
- * policy exists in `supabase/schema.sql`; the policy name used in code
- * (`(storage.foldername(name))[1] = auth.uid()::text`) is UNCONFIRMED.
+ * Bucket referenced by `itemService` uploads. The bucket and its
+ * `storage.objects` policies must be created in the Supabase project — they
+ * are not part of `schema.sql` (see docs/STORAGE_SETUP guidance).
  */
 export const STORAGE_BUCKETS = Object.freeze({
   ITEM_IMAGES: 'item-images',
@@ -184,7 +182,7 @@ export const ITEM_IMAGES_BUCKET = STORAGE_BUCKETS.ITEM_IMAGES
 /**
  * Compare an arbitrary input value against one enum map, case-insensitively.
  *
- * Returns the canonical contract value (e.g. `'IN_CUSTODY'`) or `null` when the
+ * Returns the canonical contract value (e.g. `'in_custody'`) or `null` when the
  * input is empty or not a member of that enum. Spaces, hyphens and underscores
  * are treated as equivalent so `'in-custody'`, `'in custody'` and `'IN_CUSTODY'`
  * all resolve to the same value.

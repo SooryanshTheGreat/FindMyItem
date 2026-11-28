@@ -1,6 +1,5 @@
 import { supabase } from '../lib/supabase.js'
 import {
-  AUDIT_COLUMNS,
   ITEM_COLUMNS,
   ITEM_IMAGES_BUCKET as CONTRACT_ITEM_IMAGES_BUCKET,
   ITEM_OWNER_COLUMN,
@@ -44,7 +43,7 @@ export const ALLOWED_IMAGE_MIME_TYPES = Object.freeze([
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif'])
 
 /**
- * Publicly selectable item columns (explicitly excludes `private_details`).
+ * Publicly selectable item columns (explicitly excludes `hidden_details`).
  */
 export const PUBLIC_COLUMNS = [
   ITEM_COLUMNS.ID,
@@ -60,11 +59,10 @@ export const PUBLIC_COLUMNS = [
   ITEM_COLUMNS.OWNER,
   ITEM_COLUMNS.STATUS,
   ITEM_COLUMNS.TAG_NUMBER,
-  ITEM_COLUMNS.SHELF_LOCATION,
   ITEM_COLUMNS.CREATED_AT,
 ].join(', ')
 
-const OWNER_COLUMNS = `${PUBLIC_COLUMNS}, ${ITEM_COLUMNS.PRIVATE_DETAILS}`
+const OWNER_COLUMNS = `${PUBLIC_COLUMNS}, ${ITEM_COLUMNS.PRIVATE_DETAILS}, ${ITEM_COLUMNS.SHELF_LOCATION}`
 
 const STATUS_ALIASES = {
   open: ITEM_STATUSES.REPORTED,
@@ -562,7 +560,11 @@ export function validateAndNormalizeItemInput(
     payload[ITEM_COLUMNS.LOCATION] = cleanString(itemData.location)
   }
 
-  const rawDate = itemData.date_reported ?? itemData.incident_date ?? itemData.date
+  const rawDate =
+    itemData[ITEM_COLUMNS.DATE_REPORTED] ??
+    itemData.date_reported ??
+    itemData.incident_date ??
+    itemData.date
   if (rawDate !== undefined) {
     const { iso, error: dateError } = parseDateToIso(rawDate)
     if (dateError) {
@@ -576,13 +578,18 @@ export function validateAndNormalizeItemInput(
   }
 
   const rawImageUrl =
+    itemData[ITEM_COLUMNS.IMAGE_URL] ??
     itemData.image_url ??
     (Array.isArray(itemData.images) ? itemData.images[0] : undefined)
   if (rawImageUrl !== undefined) {
     payload[ITEM_COLUMNS.IMAGE_URL] = cleanString(rawImageUrl)
   }
 
-      const rawReporter = itemData.reporter_id ?? itemData.user_id ?? itemData.finder_id
+  const rawReporter =
+    itemData[ITEM_OWNER_COLUMN] ??
+    itemData.reporter_id ??
+    itemData.user_id ??
+    itemData.finder_id
   if (rawReporter !== undefined) {
     payload[ITEM_OWNER_COLUMN] = cleanString(rawReporter)
   }
@@ -606,8 +613,10 @@ export function validateAndNormalizeItemInput(
     payload[ITEM_COLUMNS.STATUS] = ITEM_STATUSES.REPORTED
   }
 
-  if (itemData.private_details !== undefined) {
-    payload[ITEM_COLUMNS.PRIVATE_DETAILS] = cleanString(itemData.private_details)
+  const rawPrivateDetails =
+    itemData[ITEM_COLUMNS.PRIVATE_DETAILS] ?? itemData.private_details
+  if (rawPrivateDetails !== undefined) {
+    payload[ITEM_COLUMNS.PRIVATE_DETAILS] = cleanString(rawPrivateDetails)
   }
   if (itemData.tag_number !== undefined) {
     payload[ITEM_COLUMNS.TAG_NUMBER] = cleanString(itemData.tag_number)
@@ -623,7 +632,7 @@ export function validateAndNormalizeItemInput(
  * Create a lost or found item report, optionally uploading an image file first.
  * Automatically cleans up the uploaded image if database insertion fails.
  *
- * @param {object} itemData - Item details (`title`, `category`, `type`, `description`, `color`/`colour`, `brand`, `date`/`incident_date`, `location`, `image_url`/`images`, `private_details`)
+ * @param {object} itemData - Item details (`title`, `category`, `type`, `description`, `color`/`colour`, `brand`, `date`/`incident_date`, `location`, `image_url`/`images`, `hidden_details`)
  * @param {string|object} [reporterIdOrOptions] - Either a reporter UUID string or an options object `{ reporterId, imageFile, bucket }`
  * @returns {Promise<{ data: object | null, error: object | null }>}
  */
@@ -666,7 +675,7 @@ export async function createItem(itemData, reporterIdOrOptions = {}) {
     }
 
     uploadedImagePath = uploadResult.data.path
-    payload.image_url = uploadResult.data.publicUrl
+    payload[ITEM_COLUMNS.IMAGE_URL] = uploadResult.data.publicUrl
   }
 
   try {
@@ -751,7 +760,7 @@ export async function updateItem(id, updates, options = {}) {
   const imageFile = options.imageFile || updates?.imageFile || updates?.file
   if (imageFile) {
     const existing = await getItemById(id)
-    const previousUrl = existing.data?.image_url || null
+    const previousUrl = existing.data?.[ITEM_COLUMNS.IMAGE_URL] || null
     const uploadResult = await replaceItemImage(imageFile, previousUrl, {
       bucket: options.bucket || ITEM_IMAGES_BUCKET,
       userId: existing.data?.[ITEM_OWNER_COLUMN],
@@ -759,7 +768,7 @@ export async function updateItem(id, updates, options = {}) {
     if (uploadResult.error) {
       return { data: null, error: uploadResult.error }
     }
-    payload.image_url = uploadResult.data.publicUrl
+    payload[ITEM_COLUMNS.IMAGE_URL] = uploadResult.data.publicUrl
   }
 
   if (Object.keys(payload).length === 0) {
@@ -791,7 +800,7 @@ export async function updateItem(id, updates, options = {}) {
 }
 
 /**
- * Fetch a single item by ID using public columns only (excludes `private_details`).
+ * Fetch a single item by ID using public columns only (excludes `hidden_details`).
  *
  * @param {string} id
  * @returns {Promise<{ data: object | null, error: object | null }>}
@@ -805,11 +814,8 @@ export async function getItemById(id) {
 
   try {
     const { data, error } = await supabase
-      .from(TABLES.ITEMS)
-      .select(`
-        ${PUBLIC_COLUMNS},
-        ${ITEM_OWNER_EMBED} (id, full_name, email, role)
-      `)
+      .from(TABLES.ITEMS_PUBLIC_VIEW)
+      .select(PUBLIC_COLUMNS)
       .eq(ITEM_COLUMNS.ID, id)
       .single()
 
@@ -820,7 +826,19 @@ export async function getItemById(id) {
       }
     }
 
-    return { data, error: null }
+    // The public view exposes no relationship for PostgREST to embed, so the
+    // reporter's display name comes from the public profile projection.
+    let profiles = null
+    if (data?.[ITEM_OWNER_COLUMN]) {
+      const { data: owner } = await supabase
+        .from(TABLES.PROFILES_PUBLIC_VIEW)
+        .select('id, full_name')
+        .eq('id', data[ITEM_OWNER_COLUMN])
+        .maybeSingle()
+      profiles = owner || null
+    }
+
+    return { data: { ...data, profiles }, error: null }
   } catch (err) {
     return {
       data: null,
@@ -830,11 +848,11 @@ export async function getItemById(id) {
 }
 
 /**
- * Fetch `private_details` for a specific item (intended for the reporter,
+ * Fetch `hidden_details` for a specific item (intended for the reporter,
  * custodians, and admins).
  *
  * @param {string} itemId
- * @returns {Promise<{ data: { id: string, reporter_id: string, private_details: string | null } | null, error: object | null }>}
+ * @returns {Promise<{ data: { id: string, created_by: string, hidden_details: string | null } | null, error: object | null }>}
  */
 export async function getItemPrivateDetails(itemId) {
   if (DEMO_MODE) return demoStore.getItemPrivateDetails(itemId)
@@ -868,11 +886,11 @@ export async function getItemPrivateDetails(itemId) {
 
 /**
  * Internal query helper allowing explicit column lists without exposing
- * `private_details` on public `getItems` calls.
+ * `hidden_details` on public `getItems` calls.
  */
-async function queryItemsWithColumns(filters = {}, selectColumns) {
+async function queryItemsWithColumns(filters = {}, selectColumns, table = TABLES.ITEMS) {
   try {
-    let query = supabase.from(TABLES.ITEMS).select(selectColumns, { count: 'exact' })
+    let query = supabase.from(table).select(selectColumns, { count: 'exact' })
 
     if (filters.type) {
       const normalizedType = normalizeItemType(filters.type)
@@ -998,7 +1016,7 @@ async function queryItemsWithColumns(filters = {}, selectColumns) {
 
 /**
  * List items with search, multi-facet filtering, sorting, and pagination.
- * Always uses `PUBLIC_COLUMNS` (never selects `private_details`).
+ * Always uses `PUBLIC_COLUMNS` (never selects `hidden_details`).
  *
  * @param {object} [filters]
  * @returns {Promise<{ data: object[] | null, error: object | null, count?: number }>}
@@ -1006,8 +1024,10 @@ async function queryItemsWithColumns(filters = {}, selectColumns) {
 export async function getItems(filters = {}) {
   if (DEMO_MODE) return demoStore.getItems(filters)
 
-      const selectColumns = `${PUBLIC_COLUMNS}, ${ITEM_OWNER_EMBED} (full_name)`
-  return queryItemsWithColumns(filters, selectColumns)
+  // `items` RLS only exposes a member's own rows; the browsable catalogue is
+  // the granted `items_public_view`, which has no FK relationship for a
+  // PostgREST owner embed.
+  return queryItemsWithColumns(filters, PUBLIC_COLUMNS, TABLES.ITEMS_PUBLIC_VIEW)
 }
 
 /**
@@ -1030,7 +1050,7 @@ export async function getFoundItems(filters = {}) {
 
 /**
  * List items reported by a specific user (defaults to current authenticated user).
- * Includes `private_details` for the reporter's own rows.
+ * Includes `hidden_details` for the reporter's own rows.
  * @param {string} [userId]
  * @param {object} [filters]
  * @returns {Promise<{ data: object[] | null, error: object | null, count?: number }>}
@@ -1120,24 +1140,10 @@ export async function updateItemStatus(id, newStatus, remarksOrOptions = '') {
       }
     }
 
-    // TODO(dbContract): replace with Member 1's audit RPC once its name/params
-          // are published. No RPC exists in this repo today, so this stays a
-    // best-effort direct insert (audit_logs has SELECT-only RLS in schema.sql,
-    // so the insert is expected to be rejected and must never fail the update).
-    const actorId = cleanString(options.userId) || (await getCurrentAuthUserId())
-    try {
-      await supabase.from(TABLES.AUDIT_LOGS).insert({
-        [AUDIT_COLUMNS.ITEM_ID]: id,
-        [AUDIT_COLUMNS.USER_ID]: actorId,
-        [AUDIT_COLUMNS.ACTION]: 'status_change',
-        [AUDIT_COLUMNS.PREVIOUS_STATUS]: previousStatus,
-        [AUDIT_COLUMNS.NEW_STATUS]: normalizedStatus,
-        [AUDIT_COLUMNS.REMARKS]: cleanString(options.remarks) || '',
-      })
-    } catch {
-      // Non-fatal if audit_logs RLS restricts direct client inserts
-    }
-
+    // Status transitions are audited inside the staff-only
+    // `update_item_status()` RPC. Clients hold no INSERT privilege on
+    // `audit_logs`, so this path intentionally writes no audit row: it only
+    // edits the caller's own item (enforced by RLS).
     return { data, error: null }
   } catch (err) {
     return {
@@ -1177,7 +1183,7 @@ export async function deleteItem(id, options = {}) {
 
   try {
     const existing = await getItemById(id)
-    const imageUrl = existing.data?.image_url || null
+    const imageUrl = existing.data?.[ITEM_COLUMNS.IMAGE_URL] || null
 
     const { error } = await supabase
       .from(TABLES.ITEMS)

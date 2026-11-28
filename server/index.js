@@ -22,8 +22,10 @@ const supabaseAuthVerifier = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
 })
 
+// Canonical public projection for items (supabase/schema.sql). `hidden_details`
+// is deliberately absent, and there is no `custodian_id` column.
 const SAFE_ITEM_COLUMNS =
-  'id, type, category, title, description, color, brand, date_reported, location, image_url, reporter_id, status, tag_number, shelf_location, custodian_id, created_at'
+  'id, type, category, title, description, color, brand, date_lost_or_found, location, photo_url, created_by, status, tag_number, shelf_location, created_at'
 
 function mapErrorStatus(code) {
   switch (code) {

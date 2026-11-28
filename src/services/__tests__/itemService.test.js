@@ -44,7 +44,6 @@ import {
   updateItemStatus,
 } from '../itemService.js'
 import {
-  AUDIT_COLUMNS,
   ITEM_COLUMNS,
   ITEM_OWNER_COLUMN,
   ITEM_STATUSES,
@@ -194,7 +193,7 @@ describe('itemService', () => {
 
   describe('private_details isolation on public vs owner queries', () => {
     it('excludes private_details from PUBLIC_COLUMNS and all public query select strings', async () => {
-      expect(PUBLIC_COLUMNS).not.toContain('private_details')
+      expect(PUBLIC_COLUMNS).not.toContain(ITEM_COLUMNS.PRIVATE_DETAILS)
 
       const q1 = createQueryMock({ data: [], error: null, count: 0 })
       const q2 = createQueryMock({ data: [], error: null, count: 0 })
@@ -294,16 +293,14 @@ describe('itemService', () => {
       expect(badUpdate.error.message).toContain('Invalid item status')
     })
 
-    it('normalizes alias statuses, enforces strictTransition when requested, and logs audit entry', async () => {
+    it('normalizes alias statuses and enforces strictTransition when requested', async () => {
       const selectExisting = createQueryMock({ data: { id: 'item-1', [ITEM_COLUMNS.STATUS]: ITEM_STATUSES.RETURNED }, error: null })
       const updateQuery = createQueryMock({ data: { id: 'item-1', [ITEM_COLUMNS.STATUS]: ITEM_STATUSES.IN_CUSTODY }, error: null })
-      const auditQuery = createQueryMock({ data: null, error: null })
 
       mockFrom
         .mockReturnValueOnce(selectExisting)
         .mockReturnValueOnce(selectExisting)
         .mockReturnValueOnce(updateQuery)
-        .mockReturnValueOnce(auditQuery)
 
       const blocked = await updateItemStatus('item-1', 'open', { strictTransition: true })
       expect(blocked.data).toBeNull()
@@ -315,13 +312,9 @@ describe('itemService', () => {
       })
       expect(allowed.error).toBeNull()
       expect(allowed.data[ITEM_COLUMNS.STATUS]).toBe(ITEM_STATUSES.IN_CUSTODY)
-      expect(auditQuery.insert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          [AUDIT_COLUMNS.ITEM_ID]: 'item-1',
-          [AUDIT_COLUMNS.PREVIOUS_STATUS]: ITEM_STATUSES.RETURNED,
-          [AUDIT_COLUMNS.NEW_STATUS]: ITEM_STATUSES.IN_CUSTODY,
-        })
-      )
+      // Audit rows are written only by the staff-only update_item_status() RPC;
+      // clients have no INSERT privilege on audit_logs, so no client insert is
+      // attempted here.
     })
   })
 })

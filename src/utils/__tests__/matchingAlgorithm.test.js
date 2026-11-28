@@ -287,7 +287,7 @@ describe('matchingAlgorithm', () => {
         description: 'Insulated bottle with campus sticker',
         color: 'Blue',
         brand: 'Hydro Flask',
-        date_reported: '2026-11-28',
+        date_lost_or_found: '2026-11-28',
         location: 'Main Library 2nd Floor',
       }
       const weakFound = {
@@ -297,7 +297,7 @@ describe('matchingAlgorithm', () => {
         title: 'Red Plastic Tumbler',
         color: 'Red',
         brand: 'Generic',
-        date_reported: '2026-10-01',
+        date_lost_or_found: '2026-10-01',
         location: 'Gymnasium',
       }
 
