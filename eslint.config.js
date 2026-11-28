@@ -4,7 +4,7 @@ import globals from 'globals'
 export function buildEslintConfig({ strict = false } = {}) {
   const configs = [
     {
-      ignores: ['dist/**', 'node_modules/**', 'supabase/**'],
+      ignores: ['dist/**', 'node_modules/**', 'supabase/**', 'scratch/**'],
     },
     js.configs.recommended,
     {

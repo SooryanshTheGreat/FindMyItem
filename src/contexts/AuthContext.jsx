@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import * as authService from '../services/authService.js'
 
 /**
@@ -8,90 +8,57 @@ import * as authService from '../services/authService.js'
  * FAIL-CLOSED: `ready` is only true after BOTH the session and the profile
  * have been resolved. While `ready` is false, usePermissions() denies all
  * elevated access, so a missing profile can never look like "admin".
+ *
+ * The context exposes two equivalent surfaces because the routed pages were
+ * written against both:
+ *  - Member 1 style: `{ user, profile, role, ready, actions }`
+ *  - Member 3 style: `{ user, role, loading, signIn(email, password), signOut }`
+ * `actions` and the top-level sign* helpers delegate to the same
+ * `authService` calls, so either style drives the same session.
  */
 export const AuthContext = createContext(null)
 
-async function fetchProfileRole(userId) {
-  if (!userId) return null
-  try {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', userId)
-      .single()
-    if (error || !data?.role) return 'MEMBER'
-    return String(data.role)
-  } catch {
-    return 'MEMBER'
-  }
-}
-
-// Provider
-export const AuthProvider = ({ children }) => {
+export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
+  const [profile, setProfile] = useState(null)
   const [role, setRole] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [sessionLoading, setSessionLoading] = useState(true)
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [error, setError] = useState(null)
 
-  // Initialize session and resolved string role on mount
-  useEffect(() => {
-    let active = true
-
-    const syncSession = async (session) => {
-      const nextUser = session?.user ?? null
-      if (!nextUser) {
-        if (!active) return
-        setUser(null)
-        setRole(null)
-        setLoading(false)
-        return
-      }
-      const nextRole = await fetchProfileRole(nextUser.id)
-      if (!active) return
-      setUser(nextUser)
-      setRole(nextRole)
-      setLoading(false)
-    }
-
-    supabase.auth.getSession().then(({ data }) => syncSession(data.session))
-
-    // Defer profile lookup off the auth callback stack to avoid Supabase lock re-entrancy
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      queueMicrotask(() => {
-        syncSession(session)
-      })
-    })
-
-    return () => {
-      active = false
-      authListener.subscription.unsubscribe()
+  const loadProfile = useCallback(async (userId) => {
+    setProfileLoading(true)
+    try {
+      const p = await authService.getProfile(userId)
+      setProfile(p)
+      setRole(p?.role ?? null)
+    } catch (err) {
+      // Fail closed: unreadable profile => no role, no elevated access.
+      setProfile(null)
+      setRole(null)
+      setError(err)
+    } finally {
+      setProfileLoading(false)
     }
   }, [])
 
-  // Sign in with email/password
-  const signIn = async (email, password) => {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    })
-    if (error) throw error
-    const nextRole = await fetchProfileRole(data.user?.id)
-    setUser(data.user)
-    setRole(nextRole)
-    setLoading(false)
-    return data.user
-  }
+  /** Re-fetch the current user's profile (after updateProfile, etc.). */
+  const refreshProfile = useCallback(async () => {
+    const uid = await authService.currentUserId()
+    if (uid) await loadProfile(uid)
+  }, [loadProfile])
 
-  // Sign up with email/password
-  const signUp = async (email, password, fullName, initialRole = 'MEMBER') => {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: fullName,
-          role: initialRole,
-        },
-      },
+  // Restore the persisted session on mount + stay in sync afterwards.
+  useEffect(() => {
+    let cancelled = false
+    const { data: sub } = authService.onAuthStateChange((_event, session) => {
+      if (cancelled) return
+      setUser(session?.user ?? null)
+      if (session?.user) loadProfile(session.user.id)
+      else {
+        setProfile(null)
+        setRole(null)
+      }
     })
 
     authService
@@ -117,22 +84,60 @@ export const AuthProvider = ({ children }) => {
   const signOut = useCallback(async () => {
     await authService.signOut()
     setUser(null)
+    setProfile(null)
     setRole(null)
-  }
+  }, [])
+
+  /**
+   * `authService.signIn` takes `{ email, password }`; LoginPage calls
+   * `signIn(email, password)`. Accept both so neither caller changes.
+   */
+  const signIn = useCallback(async (emailOrCredentials, password) => {
+    const credentials =
+      typeof emailOrCredentials === 'string'
+        ? { email: emailOrCredentials, password }
+        : emailOrCredentials
+    return authService.signIn(credentials)
+  }, [])
+
+  /** `signUp(email, password, fullName)` or `signUp({ email, ... })`. */
+  const signUp = useCallback(async (emailOrFields, password, fullName) => {
+    const fields =
+      typeof emailOrFields === 'string'
+        ? { email: emailOrFields, password, fullName }
+        : emailOrFields
+    return authService.signUp(fields ?? {})
+  }, [])
+
+  const ready = !sessionLoading && !profileLoading
 
   const value = {
     user,
-    loading,
+    profile,
+    role,
+    ready,
+    // Member 3's pages gate on `loading`; it is the inverse of `ready`.
+    loading: !ready,
+    sessionLoading,
+    profileLoading,
+    error,
     signIn,
     signUp,
     signOut,
-    role,
+    actions: {
+      signUp,
+      signIn,
+      signOut,
+      resetPassword: authService.resetPassword,
+      getProfile: authService.getProfile,
+      updateProfile: authService.updateProfile,
+      refreshProfile,
+    },
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-// Hook
 export const useAuth = () => {
   const context = useContext(AuthContext)
   if (!context) {

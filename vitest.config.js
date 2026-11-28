@@ -11,8 +11,12 @@ if (
 
 export default defineConfig({
   test: {
+    // Node is the default for the server/service suites; component tests opt
+    // into jsdom with a `// @vitest-environment jsdom` docblock.
     environment: 'node',
-    include: ['tests/**/*.test.js'],
+    // Both contributors' suites: Member 2's co-located src tests and Member 3's
+    // tests/ tree. `npm test` narrows this further by excluding e2e/integration.
+    include: ['src/**/*.test.{js,jsx}', 'tests/**/*.test.js'],
     env: {
       HANDOVER_OTP_PEPPER:
         process.env.HANDOVER_OTP_PEPPER ||

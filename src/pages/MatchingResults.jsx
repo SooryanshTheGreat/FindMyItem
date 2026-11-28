@@ -161,7 +161,7 @@ export default function MatchingResults() {
 
                 <div className="flex items-center gap-3 shrink-0">
                   <Link
-                    to={`/matches/${selectedLostId}?foundItemId=${item.id}`}
+                    to={`/match-details/${selectedLostId}?foundItemId=${item.id}`}
                     className="px-3 py-1.5 border border-slate-300 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50"
                   >
                     Breakdown
