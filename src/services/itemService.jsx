@@ -8,14 +8,14 @@ export const itemService = {
   async getAll(filters = {}) {
     let query = supabase.from('items').select(`
       *,
-      profiles!reporter_id (full_name)
+      profiles!created_by (full_name)
     `)
 
     if (filters.type) {
-      query = query.eq('type', filters.type)
+      query = query.eq('type', filters.type.toLowerCase())
     }
     if (filters.status) {
-      query = query.eq('status', filters.status)
+      query = query.eq('status', filters.status.toLowerCase())
     }
     if (filters.category) {
       query = query.eq('category', filters.category)
@@ -36,8 +36,8 @@ export const itemService = {
       .from('items')
       .select(`
         *,
-        profiles!reporter_id (full_name),
-        claims (status, claimant_id)
+        profiles!created_by (full_name),
+        claims (claim_status, claimant_id)
       `)
       .eq('id', id)
       .single()
@@ -47,13 +47,13 @@ export const itemService = {
   },
 
   // Create new item
-  async create(itemData, reporterId) {
+  async create(itemData, creatorId) {
     const { data, error } = await supabase
       .from('items')
       .insert({
         ...itemData,
-        reporter_id: reporterId,
-        status: 'REPORTED',
+        created_by: creatorId,
+        status: 'reported',
       })
       .select()
       .single()
@@ -62,25 +62,15 @@ export const itemService = {
     return data
   },
 
-  // Update item status
+  // Update item status (atomic RPC — update + audit in one transaction)
   async updateStatus(id, newStatus, remarks = '') {
-    const { data, error } = await supabase
-      .from('items')
-      .update({ status: newStatus })
-      .eq('id', id)
-      .select()
-      .single()
-
-    if (error) throw error
-
-    // Add audit log
-    await supabase.from('audit_logs').insert({
-      item_id: id,
-      action: 'status_change',
-      new_status: newStatus,
-      remarks,
+    const { data, error } = await supabase.rpc('update_item_status', {
+      p_item_id: id,
+      p_new_status: newStatus.toLowerCase(),
+      p_remarks: { remarks }
     })
 
+    if (error) throw error
     return data
   },
 
@@ -88,7 +78,7 @@ export const itemService = {
   async updatePrivateDetails(id, privateDetails) {
     const { data, error } = await supabase
       .from('items')
-      .update({ private_details: privateDetails })
+      .update({ hidden_details: privateDetails })
       .eq('id', id)
 
     if (error) throw error
@@ -101,26 +91,24 @@ export const itemService = {
  */
 export const claimService = {
   // Submit a claim
+  //
+  // The claim_submitted audit row is written by the claims_audit_submitted
+  // database trigger (Sprint 11), inside the same transaction as this insert.
+  // Do NOT add a record_audit() call here: record_audit() is staff-only and
+  // would fail for every ordinary member.
   async submitClaim(claimData) {
     const { data, error } = await supabase
       .from('claims')
       .insert({
-        ...claimData,
-        status: 'PENDING',
+        item_id: claimData.item_id,
+        claimant_id: claimData.claimant_id,
+        verification_notes: claimData.verification_notes || claimData.remarks || '',
+        claim_status: 'pending',
       })
       .select()
       .single()
 
     if (error) throw error
-
-    // Add audit log
-    await supabase.from('audit_logs').insert({
-      item_id: claimData.item_id,
-      user_id: claimData.claimant_id,
-      action: 'claim_submitted',
-      remarks: `Claim submitted by ${claimData.claimant_id}`,
-    })
-
     return data
   },
 
@@ -139,27 +127,15 @@ export const claimService = {
     return data
   },
 
-  // Update claim status (admin only)
+  // Update claim status (admin only) — atomic RPC
   async updateClaimStatus(claimId, newStatus, adminRemarks) {
-    const { data, error } = await supabase
-      .from('claims')
-      .update({ status: newStatus, admin_remarks: adminRemarks })
-      .eq('id', claimId)
-      .select()
-      .single()
-
-    if (error) throw error
-
-    // Add audit log
-    await supabase.from('audit_logs').insert({
-      item_id: data.item_id,
-      user_id: data.claimant_id,
-      action: 'claim_updated',
-      previous_status: data.status,
-      new_status: newStatus,
-      remarks: adminRemarks,
+    const { data, error } = await supabase.rpc('update_claim_status', {
+      p_claim_id: claimId,
+      p_new_status: newStatus.toLowerCase(),
+      p_remarks: { remarks: adminRemarks }
     })
 
+    if (error) throw error
     return data
   },
 }
@@ -168,77 +144,74 @@ export const claimService = {
  * Handover Services - Manage item handovers
  */
 export const handoverService = {
-  // Generate handover code
-  async generateCode(itemId, claimId = null) {
-    // Generate a random 6-digit code
-    const code = Math.floor(100000 + Math.random() * 900000).toString()
+  // Issue a handover code (staff only).
+  //
+  // Sprint 11: the code is generated and hashed server-side by
+  // create_handover(), which also enforces "approved claim for this item" and
+  // "item in custody or claimed", and stamps custodian_id = auth.uid(). Only
+  // the SHA-256 digest is stored; the plaintext code is returned exactly once
+  // for delivery to the recipient.
+  async generateCode(itemId, claimId) {
+    if (!claimId) throw new Error('A handover code requires an approved claim')
 
-    const { data, error } = await supabase
-      .from('handovers')
-      .insert({
-        item_id: itemId,
-        claim_id: claimId,
-        handover_code: code,
-      })
-      .select()
-      .single()
-
-    if (error) throw error
-    return data
-  },
-
-  // Verify handover code
-  async verifyCode(itemId, code) {
-    const { data, error } = await supabase
-      .from('handovers')
-      .select(`
-        *,
-        profiles!custodian_id (full_name)
-      `)
-      .eq('item_id', itemId)
-      .eq('handover_code', code)
-      .single()
-
-    if (error) throw error
-    return data
-  },
-
-  // Mark ID verified
-  async markIdVerified(itemId, verified = true) {
-    const { data, error } = await supabase
-      .from('handovers')
-      .update({ id_verified: verified })
-      .eq('item_id', itemId)
-      .select()
-      .single()
-
-    if (error) throw error
-
-    // Update item status to returned
-    await supabase.from('items').update({ status: 'RETURNED' }).eq('id', itemId)
-
-    // Add audit log
-    await supabase.from('audit_logs').insert({
-      item_id: itemId,
-      action: 'handover_completed',
-      new_status: 'RETURNED',
-      remarks: 'Handover completed with ID verification',
+    const { data, error } = await supabase.rpc('create_handover', {
+      p_item_id: itemId,
+      p_claim_id: claimId,
+      p_ttl_hours: 24,
     })
 
+    if (error) throw error
+    return data // plaintext code, never the hash
+  },
+
+  // Verify handover code (staff only).
+  //
+  // Sprint 11: this is a READ-ONLY check and does not consume the code —
+  // markIdVerified() performs the single atomic completion. Returns false for
+  // a wrong code (the failed attempt is recorded for rate limiting).
+  async verifyCode(handoverId, code) {
+    const { data, error } = await supabase.rpc('verify_handover_code', {
+      p_handover_id: handoverId,
+      p_code: code,
+    })
+
+    if (error) throw error
     return data
+  },
+
+  // Complete the handover (staff only).
+  //
+  // Sprint 11: one atomic RPC consumes the code, closes the handover and marks
+  // the item 'returned' together, so those two states cannot diverge. It
+  // returns false (rather than raising) for a wrong code so the recorded
+  // attempt is committed; surface that as a normal error to the caller.
+  async markIdVerified(handoverId, code, remarks = '') {
+    const { data, error } = await supabase.rpc('mark_handover_verified', {
+      p_handover_id: handoverId,
+      p_code: code,
+      p_remarks: { remarks }
+    })
+
+    if (error) throw error
+    if (data !== true) throw new Error('Invalid handover code')
+    return true
   },
 
   // Get handover history for an item
+  //
+  // handover_code_hash is deliberately NOT selected: a 6-digit code's SHA-256
+  // digest is trivially brute-forced offline, which would bypass the online
+  // attempt limit enforced inside verify_handover_code().
   async getHistory(itemId) {
     const { data, error } = await supabase
       .from('handovers')
       .select(`
-        *,
-        profiles!custodian_id (full_name),
-        profiles!recipient_id (full_name)
+        id, item_id, claim_id, custodian_id, handover_status,
+        handed_over_at, expires_at, used, used_at, created_at,
+        profiles!custodian_id (full_name)
       `)
       .eq('item_id', itemId)
-      .order('timestamp', { ascending: false })
+      .order('created_at', { ascending: false })
 
     if (error) throw error
     return data
@@ -255,10 +228,10 @@ export const auditService = {
       .from('audit_logs')
       .select(`
         *,
-        profiles!user_id (full_name, role)
+        profiles!actor_id (full_name, role)
       `)
-      .eq('item_id', itemId)
-      .order('timestamp', { ascending: false })
+      .eq('entity_id', itemId)
+      .order('created_at', { ascending: false })
 
     if (error) throw error
     return data
@@ -270,9 +243,9 @@ export const auditService = {
       .from('audit_logs')
       .select(`
         *,
-        profiles!user_id (full_name, role)
+        profiles!actor_id (full_name, role)
       `)
-      .order('timestamp', { ascending: false })
+      .order('created_at', { ascending: false })
       .limit(limit)
 
     if (error) throw error

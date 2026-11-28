@@ -1,15 +1,15 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
-import { supabase } from '../lib/supabase'
+import { createContext, useCallback, useEffect, useState } from 'react'
+import * as authService from '../services/authService.js'
 
-// Context
-const AuthContext = createContext({
-  user: null,
-  loading: true,
-  signIn: () => {},
-  signUp: () => {},
-  signOut: () => {},
-  role: 'MEMBER',
-})
+/**
+ * AuthContext — single source of truth for the signed-in user, their
+ * profile, and their role.
+ *
+ * FAIL-CLOSED: `ready` is only true after BOTH the session and the profile
+ * have been resolved. While `ready` is false, usePermissions() denies all
+ * elevated access, so a missing profile can never look like "admin".
+ */
+export const AuthContext = createContext(null)
 
 async function fetchProfileRole(userId) {
   if (!userId) return null
@@ -93,14 +93,29 @@ export const AuthProvider = ({ children }) => {
         },
       },
     })
-    if (error) throw error
-    return data.user
-  }
 
-  // Sign out
-  const signOut = async () => {
-    const { error } = await supabase.auth.signOut()
-    if (error) throw error
+    authService
+      .getSession()
+      .then((session) => {
+        if (cancelled) return
+        setUser(session?.user ?? null)
+        if (session?.user) loadProfile(session.user.id)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err)
+      })
+      .finally(() => {
+        if (!cancelled) setSessionLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+      sub?.subscription?.unsubscribe?.()
+    }
+  }, [loadProfile])
+
+  const signOut = useCallback(async () => {
+    await authService.signOut()
     setUser(null)
     setRole(null)
   }
@@ -114,11 +129,7 @@ export const AuthProvider = ({ children }) => {
     role,
   }
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  )
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 // Hook

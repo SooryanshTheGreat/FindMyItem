@@ -12,18 +12,34 @@ import LoginPage from './pages/LoginPage'
 import MatchDetails from './pages/MatchDetails'
 import MatchingResults from './pages/MatchingResults'
 
-// Placeholder pages to establish routing skeleton
-const Placeholder = ({ title }) => (
-  <div className="min-h-screen flex items-center justify-center">
-    <div className="text-center">
-      <h1 className="text-3xl font-bold text-slate-900 mb-4">{title}</h1>
-      <p className="text-slate-500 mb-6">This page is under construction.</p>
-      <Link to="/" className="text-primary-600 hover:underline font-medium">
-        ← Back to Home
-      </Link>
-    </div>
-  </div>
-)
+/**
+ * App — Member 1 baseline shell.
+ *
+ * Shows auth status, the loaded profile + role, and permission checks, plus
+ * minimal sign in / sign up / password-reset forms so the whole Member 1
+ * foundation can be demoed without Member 2/3 features. Members 2 and 3
+ * will replace this screen with the real routed UI (dashboard, items,
+ * claims, inventory) on top of the same AuthProvider / useAuth /
+ * usePermissions API.
+ */
+export default function App() {
+  const { user, profile, ready, actions } = useAuth()
+  const { role, isStaff, isAdmin, canAccess } = usePermissions()
+  const [mode, setMode] = useState('signin') // signin | signup | reset
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null) // { kind, text }
+
+  const run = async (fn) => {
+    setBusy(true)
+    setNotice(null)
+    try {
+      await fn()
+    } catch (err) {
+      setNotice({ kind: 'error', text: err?.message ?? String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
 
 const AccessDenied = () => (
   <div className="max-w-lg mx-auto p-10 text-center">
@@ -236,4 +252,88 @@ function App() {
   )
 }
 
-export default App
+function Field({ label, ...props }) {
+  return (
+    <label className="block text-sm">
+      <span className="font-medium text-slate-700">{label}</span>
+      <input
+        {...props}
+        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-primary-500 focus:outline-none"
+      />
+    </label>
+  )
+}
+
+function SignInForm({ busy, mode, onNotice, onSubmit, switchTo }) {
+  const [values, setValues] = useState({ email: '', password: '', fullName: '' })
+  const set = (key) => (e) => setValues((v) => ({ ...v, [key]: e.target.value }))
+  const isSignup = mode === 'signup'
+
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSubmit(isSignup ? { email: values.email, password: values.password, fullName: values.fullName } : values)
+      }}
+    >
+      <h2 className="text-lg font-semibold">{isSignup ? 'Create account' : 'Sign in'}</h2>
+      {isSignup && (
+        <Field label="Full name" value={values.fullName} onChange={set('fullName')} required />
+      )}
+      <Field label="Email" type="email" value={values.email} onChange={set('email')} required />
+      <Field label="Password" type="password" value={values.password} onChange={set('password')} required />
+      <button
+        type="submit"
+        disabled={busy}
+        className="w-full rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
+      >
+        {isSignup ? 'Sign up' : 'Sign in'}
+      </button>
+      <div className="flex justify-between text-sm">
+        {isSignup ? (
+          <button type="button" className="text-primary-700 hover:underline" onClick={() => switchTo('signin')}>
+            Already have an account? Sign in
+          </button>
+        ) : (
+          <>
+            <button type="button" className="text-primary-700 hover:underline" onClick={() => switchTo('signup')}>
+              Create an account
+            </button>
+            <button type="button" className="text-slate-500 hover:underline" onClick={() => switchTo('reset')}>
+              Forgot password?
+            </button>
+          </>
+        )}
+      </div>
+      {busy && <p className="text-xs text-slate-500">Working…</p>}
+    </form>
+  )
+}
+
+function ResetForm({ busy, onNotice, onSubmit, switchTo }) {
+  const [email, setEmail] = useState('')
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSubmit(email)
+        onNotice({ kind: 'info', text: 'If that address exists, a reset link has been sent.' })
+      }}
+    >
+      <h2 className="text-lg font-semibold">Reset password</h2>
+      <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+      <button
+        type="submit"
+        disabled={busy}
+        className="w-full rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
+      >
+        Send reset link
+      </button>
+      <button type="button" className="text-sm text-primary-700 hover:underline" onClick={() => switchTo('signin')}>
+        Back to sign in
+      </button>
+    </form>
+  )
+}
