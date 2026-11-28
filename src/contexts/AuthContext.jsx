@@ -1,109 +1,104 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
-import { supabase } from '../lib/supabase'
+import { createContext, useCallback, useEffect, useState } from 'react'
+import * as authService from '../services/authService.js'
 
-// Context
-const AuthContext = createContext({
-  user: null,
-  loading: true,
-  signIn: () => {},
-  signUp: () => {},
-  signOut: () => {},
-  role: 'MEMBER',
-})
+/**
+ * AuthContext — single source of truth for the signed-in user, their
+ * profile, and their role.
+ *
+ * FAIL-CLOSED: `ready` is only true after BOTH the session and the profile
+ * have been resolved. While `ready` is false, usePermissions() denies all
+ * elevated access, so a missing profile can never look like "admin".
+ */
+export const AuthContext = createContext(null)
 
-// Provider
-export const AuthProvider = ({ children }) => {
+export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [profile, setProfile] = useState(null)
+  const [role, setRole] = useState(null)
+  const [sessionLoading, setSessionLoading] = useState(true)
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [error, setError] = useState(null)
 
-  // Initialize session on mount
-  useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data }) => {
-      setUser(data.session?.user ?? null)
-      setLoading(false)
-    })
-
-    // Listen for auth changes
-    const { data: authListener } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        setUser(session?.user ?? null)
-        setLoading(false)
-      }
-    )
-
-    return () => {
-      authListener.subscription.unsubscribe()
+  const loadProfile = useCallback(async (userId) => {
+    setProfileLoading(true)
+    try {
+      const p = await authService.getProfile(userId)
+      setProfile(p)
+      setRole(p?.role ?? null)
+    } catch (err) {
+      // Fail closed: unreadable profile => no role, no elevated access.
+      setProfile(null)
+      setRole(null)
+      setError(err)
+    } finally {
+      setProfileLoading(false)
     }
   }, [])
 
-  // Sign in with email/password
-  const signIn = async (email, password) => {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    })
-    if (error) throw error
-    return data.user
-  }
+  /** Re-fetch the current user's profile (after updateProfile, etc.). */
+  const refreshProfile = useCallback(async () => {
+    const uid = await authService.currentUserId()
+    if (uid) await loadProfile(uid)
+  }, [loadProfile])
 
-  // Sign up with email/password
-  const signUp = async (email, password, fullName, role = 'MEMBER') => {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: fullName,
-          role,
-        },
-      },
+  // Restore the persisted session on mount + stay in sync afterwards.
+  useEffect(() => {
+    let cancelled = false
+    const { data: sub } = authService.onAuthStateChange((_event, session) => {
+      if (cancelled) return
+      setUser(session?.user ?? null)
+      if (session?.user) loadProfile(session.user.id)
+      else {
+        setProfile(null)
+        setRole(null)
+      }
     })
-    if (error) throw error
-    return data.user
-  }
 
-  // Sign out
-  const signOut = async () => {
-    const { error } = await supabase.auth.signOut()
-    if (error) throw error
+    authService
+      .getSession()
+      .then((session) => {
+        if (cancelled) return
+        setUser(session?.user ?? null)
+        if (session?.user) loadProfile(session.user.id)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err)
+      })
+      .finally(() => {
+        if (!cancelled) setSessionLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+      sub?.subscription?.unsubscribe?.()
+    }
+  }, [loadProfile])
+
+  const signOut = useCallback(async () => {
+    await authService.signOut()
     setUser(null)
-  }
-
-  // Get user role from profiles table
-  const getRole = async () => {
-    if (!user) return 'MEMBER'
-    const { data } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
-    return data?.role ?? 'MEMBER'
-  }
+    setProfile(null)
+    setRole(null)
+  }, [])
 
   const value = {
     user,
-    loading,
-    signIn,
-    signUp,
-    signOut,
-    role: getRole(),
+    profile,
+    role,
+    ready: !sessionLoading && !profileLoading,
+    sessionLoading,
+    profileLoading,
+    error,
+    actions: {
+      signUp: authService.signUp,
+      signIn: authService.signIn,
+      signOut,
+      resetPassword: authService.resetPassword,
+      getProfile: authService.getProfile,
+      updateProfile: authService.updateProfile,
+      refreshProfile,
+    },
   }
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  )
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
-
-// Hook
-export const useAuth = () => {
-  const context = useContext(AuthContext)
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider')
-  }
-  return context
-}
-
-AuthContext.displayName = 'AuthContext'
