@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
 if (
@@ -10,6 +11,9 @@ if (
 }
 
 export default defineConfig({
+  // Same JSX transform as the app build, so component tests do not need a
+  // global `React` binding (the automatic runtime is used everywhere).
+  plugins: [react()],
   test: {
     // Node is the default for the server/service suites; component tests opt
     // into jsdom with a `// @vitest-environment jsdom` docblock.

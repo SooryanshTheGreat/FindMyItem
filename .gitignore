@@ -3,27 +3,33 @@ node_modules/
 
 # Build output
 dist/
+coverage/
 
 # Local environment — NEVER commit real keys or .env
 .env
 .env.local
 .env.*.local
+.env.*
+!.env.example
 
-# Logs
+# Logs and generated verification output
 *.log
 npm-debug.log*
+build-output.txt
+vitest-output.txt
+
+# Supabase CLI caches
+supabase/.temp/
 
 # Editors / OS
 .vscode/
 .idea/
 .DS_Store
 /Local/
-/Local/
 /Mac/
 /Trash
 
-# Binary
+# Binary secrets / certificates
 *.pem
 *.key
 *.crt
-.env.local

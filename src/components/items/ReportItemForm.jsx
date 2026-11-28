@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Upload, Sparkles, Loader2, X, Image as ImageIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '../../demo/demoAuth.js'

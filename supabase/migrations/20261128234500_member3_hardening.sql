@@ -2,6 +2,17 @@
 -- Find MY Item - Member 3 Security, Atomicity, Lifecycle & RLS Hardening
 -- Migration: 20261128234500_member3_hardening.sql
 -- STATUS: UNTESTED AGAINST LIVE POSTGRES (awaiting DATABASE_URL in Phase 2)
+--
+-- !!! CONTRACT CONFLICT — DO NOT APPLY ON TOP OF supabase/schema.sql !!!
+-- This migration was authored against the superseded pre-Sprint-11 schema
+-- (items.reporter_id/private_details/date_reported/image_url, claims.status,
+-- UPPERCASE enum values, audit_logs.item_id/user_id). supabase/schema.sql is
+-- the canonical contract (created_by/hidden_details/date_lost_or_found/
+-- photo_url, claims.claim_status, lowercase enums, audit_logs actor_id/action/
+-- entity_type/entity_id/details). Applying this file after schema.sql fails on
+-- the enum-typed status columns and the renamed columns.
+-- See docs/DATABASE_FRONTEND_CONTRACT_AUDIT.md for the full evidence and the
+-- remediation plan; Member 1 must approve the reconciled contract first.
 -- Idempotent migration: safe to run multiple times.
 -- ============================================================================
 

@@ -213,6 +213,18 @@ export function enumEquals(value, canonical, enumMap) {
   return normalizeEnum(value, enumMap) === canonical
 }
 
+/**
+ * Normalize a profile role from the database (`member`/`custodian`/`admin`)
+ * to the canonical uppercase UI constant. The database value is lowercase;
+ * nav, route guards and the Express API compare uppercase.
+ *
+ * @param {unknown} role
+ * @returns {'MEMBER'|'CUSTODIAN'|'ADMIN'|null}
+ */
+export function normalizeRole(role) {
+  return normalizeEnum(role, ROLES)
+}
+
 export default {
   CONTRACT_VERSION,
   TABLES,
@@ -232,5 +244,6 @@ export default {
   STORAGE_BUCKETS,
   ITEM_IMAGES_BUCKET,
   normalizeEnum,
+  normalizeRole,
   enumEquals,
 }

@@ -94,7 +94,9 @@ async function authenticate(req, res, next) {
 
     req.auth = {
       userId: profile.id,
-      role: profile.role,
+      // profiles.role is lowercase ('member'/'custodian'/'admin'); the route
+      // guards in this server compare uppercase constants.
+      role: String(profile.role || 'member').toUpperCase(),
       email: profile.email,
       fullName: profile.full_name,
     }
