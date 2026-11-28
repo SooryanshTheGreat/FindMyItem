@@ -1,4 +1,19 @@
-const EXCLUDED_STATUSES = new Set(['RETURNED', 'DISPOSED', 'TRANSFERRED', 'CLAIMED'])
+import {
+  ITEM_STATUSES,
+  ITEM_TYPES,
+  ITEM_COLUMNS,
+  normalizeEnum,
+} from '../utils/dbContract.js'
+
+// Canonical item_status values that must never be suggested as open matches.
+const EXCLUDED_STATUSES = new Set([
+  ITEM_STATUSES.RETURNED,
+  ITEM_STATUSES.DISPOSED,
+  ITEM_STATUSES.CLAIMED,
+  // Not a canonical `item_status` value; kept as a defensive exclusion in case
+  // legacy rows exported from the pre-Sprint-11 schema are ever scored.
+  'transferred',
+])
 
 /**
  * Normalizes text: lowercase, strip punctuation, collapse whitespace.
@@ -78,7 +93,7 @@ export function getMatchConfidence(score) {
 }
 
 /**
- * Pure matching scorer for a (lost, found) item pair. Never accesses DB or `private_details`.
+ * Pure matching scorer for a (lost, found) item pair. Never accesses DB or `hidden_details`.
  * Weights: title/name 30%, category 25%, colour 15%, description 20%, location 10%.
  *
  * @param {object} lost
@@ -119,7 +134,7 @@ export function scoreMatch(lost, found) {
 /**
  * Finds and ranks compatible FOUND matches for a LOST item.
  * Excludes self-matches, same-type items, items in RETURNED/DISPOSED/TRANSFERRED/CLAIMED,
- * and scores below 20. Strips `private_details` if present on input objects.
+ * and scores below 20. Strips `hidden_details` if present on input objects.
  *
  * @param {object} lostItem
  * @param {object[]} foundItems
@@ -132,14 +147,30 @@ export function findMatches(lostItem, foundItems = []) {
   for (const candidate of foundItems) {
     if (!candidate) continue
     if (lostItem.id && candidate.id && candidate.id === lostItem.id) continue
-    if (lostItem.type && candidate.type && candidate.type === lostItem.type) continue
-    if (candidate.type && candidate.type !== 'FOUND') continue
-    if (EXCLUDED_STATUSES.has(candidate.status)) continue
+    const candidateType = normalizeEnum(candidate.type, ITEM_TYPES)
+    const lostType = normalizeEnum(lostItem.type, ITEM_TYPES)
+
+    if (lostType && candidateType && candidateType === lostType) continue
+    if (candidateType && candidateType !== ITEM_TYPES.FOUND) continue
+    const normalizedStatus = normalizeEnum(candidate.status, ITEM_STATUSES)
+    const rawStatus = String(candidate.status ?? '').trim().toLowerCase()
+    if (
+      (normalizedStatus && EXCLUDED_STATUSES.has(normalizedStatus)) ||
+      EXCLUDED_STATUSES.has(rawStatus)
+    ) {
+      continue
+    }
 
     const { score, confidence, breakdown } = scoreMatch(lostItem, candidate)
     if (score < 20 || !confidence) continue
 
-    const { private_details: _secret, active_claim_id: _ac, pre_claim_status: _pcs, ...safeItem } = candidate
+    const {
+      [ITEM_COLUMNS.PRIVATE_DETAILS]: _secret,
+      private_details: _legacySecret,
+      active_claim_id: _ac,
+      pre_claim_status: _pcs,
+      ...safeItem
+    } = candidate
     results.push({
       item: safeItem,
       score,

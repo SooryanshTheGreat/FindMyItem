@@ -22,13 +22,13 @@ describe('demo store — seed data', () => {
     const { data, count } = await getItems({})
     expect(DEMO_ITEMS).toHaveLength(12)
     expect(count).toBe(12)
-    expect(data.filter((item) => item.type === 'LOST')).toHaveLength(6)
-    expect(data.filter((item) => item.type === 'FOUND')).toHaveLength(6)
+    expect(data.filter((item) => item.type === 'lost')).toHaveLength(6)
+    expect(data.filter((item) => item.type === 'found')).toHaveLength(6)
   })
 
-  it('never exposes private_details on public reads', async () => {
+  it('never exposes hidden_details on public reads', async () => {
     const { data } = await getItemById('demo-found-001')
-    expect(data.private_details).toBeUndefined()
+    expect(data.hidden_details).toBeUndefined()
     expect(data.profiles.full_name).toBeTruthy()
   })
 
@@ -52,7 +52,7 @@ describe('demo store — seed data', () => {
   it('getMyItems returns only the signed-in demo user rows', async () => {
     const { data } = await getMyItems()
     expect(data.length).toBeGreaterThan(0)
-    expect(data.every((item) => item.reporter_id === DEMO_USER_ID)).toBe(true)
+    expect(data.every((item) => item.created_by === DEMO_USER_ID)).toBe(true)
   })
 })
 
@@ -98,14 +98,14 @@ describe('demo store — real matching algorithm', () => {
         color: 'black',
         brand: 'Sony',
         location: 'Main Library 2nd Floor',
-        date_reported: '2026-11-20T10:00:00.000Z',
+        date_lost_or_found: '2026-11-20T10:00:00.000Z',
       },
       { reporterId: DEMO_USER_ID },
     )
 
     expect(error).toBeNull()
-    expect(created.type).toBe('FOUND')
-    expect(created.reporter_id).toBe(DEMO_USER_ID)
+    expect(created.type).toBe('found')
+    expect(created.created_by).toBe(DEMO_USER_ID)
 
     const { data: matches } = await generateMatchesForItem(created, { threshold: 40 })
     const ids = matches.map((match) => match.candidate.id)
@@ -123,7 +123,7 @@ describe('demo store — real matching algorithm', () => {
 
     const { data, count } = await getItems({ search: 'umbrella' })
     expect(count).toBe(1)
-    expect(data[0].status).toBe('REPORTED')
+    expect(data[0].status).toBe('reported')
   })
 })
 
@@ -153,13 +153,13 @@ describe('demo store — images use object URLs', () => {
       { imageFile: { name: 'beanie.jpg', type: 'image/jpeg', size: 2048 } },
     )
 
-    expect(data.image_url).toBe('blob:demo-preview-2')
+    expect(data.photo_url).toBe('blob:demo-preview-2')
   })
 })
 
 describe('demo auth user', () => {
   it('is a MEMBER with an id used by seeded reports', () => {
     expect(DEMO_USER.role).toBe('MEMBER')
-    expect(DEMO_ITEMS.some((item) => item.reporter_id === DEMO_USER.id)).toBe(true)
+    expect(DEMO_ITEMS.some((item) => item.created_by === DEMO_USER.id)).toBe(true)
   })
 })

@@ -10,8 +10,8 @@
  * `src/utils/matchingAlgorithm.js` are used directly, so the demo shows the real
  * matching logic.
  *
- * Field names / enum values are TODAY's `supabase/schema.sql` values
- * (`reporter_id`, `LOST`/`FOUND`, `REPORTED`/`IN_CUSTODY`, ...).
+ * Field names / enum values match the canonical `supabase/schema.sql`
+ * (`created_by`, `lost`/`found`, `reported`/`in_custody`, ...).
  */
 
 import {
@@ -91,12 +91,12 @@ function profileFor(reporterId) {
 }
 
 /**
- * Public item shape (no `private_details`), plus the `profiles` embed the
+ * Public item shape (no `hidden_details`), plus the `profiles` embed the
  * detail page reads.
  */
 function toPublicItem(item) {
-  const { private_details: _private, ...publicFields } = item
-  return { ...publicFields, profiles: profileFor(item.reporter_id) }
+  const { hidden_details: _private, ...publicFields } = item
+  return { ...publicFields, profiles: profileFor(item.created_by) }
 }
 
 function notFound(id) {
@@ -129,11 +129,11 @@ function matchesFilters(item, filters) {
   if (cleanString(filters.location) && !ilike(item.location, filters.location)) return false
 
   const reporterFilter = cleanString(filters.reporterId ?? filters.userId)
-  if (reporterFilter && item.reporter_id !== reporterFilter) return false
+  if (reporterFilter && item.created_by !== reporterFilter) return false
 
   if (filters.dateFrom) {
     const from = new Date(filters.dateFrom)
-    if (!Number.isNaN(from.getTime()) && new Date(item.date_reported) < from) return false
+    if (!Number.isNaN(from.getTime()) && new Date(item.date_lost_or_found) < from) return false
   }
   if (filters.dateTo) {
     const to = new Date(filters.dateTo)
@@ -142,7 +142,7 @@ function matchesFilters(item, filters) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(String(filters.dateTo).trim())) {
         to.setUTCHours(23, 59, 59, 999)
       }
-      if (new Date(item.date_reported) > to) return false
+      if (new Date(item.date_lost_or_found) > to) return false
     }
   }
 
@@ -219,8 +219,8 @@ export async function getItemPrivateDetails(itemId) {
   return {
     data: {
       id: item.id,
-      reporter_id: item.reporter_id,
-      private_details: item.private_details,
+      created_by: item.created_by,
+      hidden_details: item.hidden_details,
     },
     error: null,
   }
@@ -234,13 +234,13 @@ export async function getItemPrivateDetails(itemId) {
 export async function getMyItems(userId, filters = {}) {
   const resolvedUserId = cleanString(userId) || DEMO_USER_ID
   const result = await getItems({ ...filters, reporterId: resolvedUserId })
-  // Own reports include `private_details`, like the real owner query.
-  const ids = new Set(items.filter((item) => item.reporter_id === resolvedUserId).map((i) => i.id))
+  // Own reports include `hidden_details`, like the real owner query.
+  const ids = new Set(items.filter((item) => item.created_by === resolvedUserId).map((i) => i.id))
   return {
     ...result,
     data: (result.data || []).map((item) => (
       ids.has(item.id)
-        ? { ...item, private_details: items.find((row) => row.id === item.id)?.private_details ?? null }
+        ? { ...item, hidden_details: items.find((row) => row.id === item.id)?.hidden_details ?? null }
         : item
     )),
   }
@@ -332,10 +332,10 @@ export async function createItem(itemData = {}, reporterIdOrOptions = {}) {
 
   const reporterId =
     cleanString(options.reporterId) ||
-    cleanString(itemData.reporter_id) ||
+    cleanString(itemData.created_by) ||
     DEMO_USER_ID
 
-  let imageUrl = cleanString(itemData.image_url)
+  let imageUrl = cleanString(itemData.photo_url)
   const imageFile = options.imageFile || itemData.imageFile || itemData.file
   if (imageFile) {
     const upload = await uploadItemImage(imageFile, { userId: reporterId })
@@ -343,7 +343,7 @@ export async function createItem(itemData = {}, reporterIdOrOptions = {}) {
     imageUrl = upload.data.publicUrl
   }
 
-  const rawDate = itemData.date_reported ?? itemData.incident_date ?? itemData.date
+  const rawDate = itemData.date_lost_or_found ?? itemData.incident_date ?? itemData.date
   const parsedDate = rawDate ? new Date(rawDate) : new Date()
   const now = new Date().toISOString()
 
@@ -356,12 +356,12 @@ export async function createItem(itemData = {}, reporterIdOrOptions = {}) {
     description: cleanString(itemData.description),
     color: cleanString(itemData.color ?? itemData.colour),
     brand: cleanString(itemData.brand),
-    date_reported: Number.isNaN(parsedDate.getTime()) ? now : parsedDate.toISOString(),
+    date_lost_or_found: Number.isNaN(parsedDate.getTime()) ? now : parsedDate.toISOString(),
     location: cleanString(itemData.location),
-    image_url: imageUrl,
-    reporter_id: reporterId,
+    photo_url: imageUrl,
+    created_by: reporterId,
     status: ITEM_STATUSES.REPORTED,
-    private_details: cleanString(itemData.private_details),
+    hidden_details: cleanString(itemData.hidden_details),
     tag_number: null,
     shelf_location: null,
     created_at: now,

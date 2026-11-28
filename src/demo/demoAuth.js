@@ -9,7 +9,7 @@
  * so the real context is read with `useContext` rather than the throwing
  * `useAuth` hook and may legitimately be `null`.
  *
- * The demo user id matches the `reporter_id` on several seeded items, so
+ * The demo user id matches the `created_by` on several seeded items, so
  * "View Matches" / private details behave like a signed-in reporter's session.
  */
 

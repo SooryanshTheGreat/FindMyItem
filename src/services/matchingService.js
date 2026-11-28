@@ -30,7 +30,7 @@ export { MATCH_STATUSES }
 
 /**
  * Columns required by `matchingAlgorithm.js` and `SuggestedMatchesList.jsx`
- * (strictly excludes `private_details` and unnecessary profile joins).
+ * (strictly excludes `hidden_details` and unnecessary profile joins).
  */
 export const MATCH_CANDIDATE_COLUMNS = [
   ITEM_COLUMNS.ID,
@@ -174,7 +174,6 @@ export async function saveSuggestedMatches(targetItem, matches = [], options = {
       [MATCH_COLUMNS.FOUND_ITEM_ID]: pair.found_item_id,
       [MATCH_COLUMNS.SCORE]: match.totalScore,
       [MATCH_COLUMNS.STATUS]: status,
-      [MATCH_COLUMNS.BREAKDOWN]: match.breakdown,
     })
   }
 
@@ -185,54 +184,43 @@ export async function saveSuggestedMatches(targetItem, matches = [], options = {
     }
   }
 
-  const attemptWrite = async (rows, useUpsert = true) => {
-    const table = supabase.from(TABLES.MATCHES)
-    if (useUpsert) {
-      // TODO(dbContract): unique key is UNCONFIRMED (no `matches` DDL in the
-      // repo). Keep the current guess until Member 1 publishes the table.
-      return table
-        .upsert(rows, { onConflict: `${MATCH_COLUMNS.LOST_ITEM_ID},${MATCH_COLUMNS.FOUND_ITEM_ID}` })
+  // Canonical `matches` = (lost_item_id, found_item_id, confidence_score,
+  // match_status). There is no unique constraint on the pair, so `upsert` is
+  // unavailable; look the pair up first and update it, else insert.
+  // NOTE: a unique index on (lost_item_id, found_item_id) is still required to
+  // make this race-free — see the backend repair sprint report.
+  const persistRow = async (row) => {
+    const { data: existing, error: findError } = await supabase
+      .from(TABLES.MATCHES)
+      .select(MATCH_COLUMNS.ID)
+      .eq(MATCH_COLUMNS.LOST_ITEM_ID, row[MATCH_COLUMNS.LOST_ITEM_ID])
+      .eq(MATCH_COLUMNS.FOUND_ITEM_ID, row[MATCH_COLUMNS.FOUND_ITEM_ID])
+      .maybeSingle()
+
+    if (findError) return { data: null, error: findError }
+
+    if (existing?.[MATCH_COLUMNS.ID]) {
+      return supabase
+        .from(TABLES.MATCHES)
+        .update(row)
+        .eq(MATCH_COLUMNS.ID, existing[MATCH_COLUMNS.ID])
         .select()
     }
-    return table.insert(rows).select()
+
+    return supabase.from(TABLES.MATCHES).insert(row).select()
   }
 
   try {
-    let activeRows = baseRows
+    const saved = []
+    let result = { data: saved, error: null }
 
-    // 1. Try full payload with upsert
-    let result = await attemptWrite(activeRows, true)
-
-    // 2. Retry without `breakdown` if column does not exist in schema
-    // TODO(dbContract): remove once Member 1 confirms the `matches` columns.
-    if (
-      result.error &&
-      (result.error.code === '42703' ||
-        result.error.code === 'PGRST204' ||
-        String(result.error.message || '').toLowerCase().includes('breakdown'))
-    ) {
-      activeRows = activeRows.map(({ [MATCH_COLUMNS.BREAKDOWN]: _b, ...rest }) => rest)
-      result = await attemptWrite(activeRows, true)
-    }
-
-    // 3. Retry with `confidence_score` if schema uses that column name instead of `score`
-    // TODO(dbContract): remove once Member 1 confirms the score column name.
-    if (
-      result.error &&
-      (result.error.code === '42703' || result.error.code === 'PGRST204') &&
-      String(result.error.message || '').toLowerCase().includes('score')
-    ) {
-      activeRows = activeRows.map(({ [MATCH_COLUMNS.SCORE]: score, ...rest }) => ({
-        ...rest,
-        confidence_score: score,
-      }))
-      result = await attemptWrite(activeRows, true)
-    }
-
-    // 4. Retry plain insert if `onConflict` unique constraint is absent (42P10)
-    // TODO(dbContract): remove once Member 1 confirms the unique constraint.
-    if (result.error && result.error.code === '42P10') {
-      result = await attemptWrite(activeRows, false)
+    for (const row of baseRows) {
+      const write = await persistRow(row)
+      if (write.error) {
+        result = { data: null, error: write.error }
+        break
+      }
+      if (write.data) saved.push(...write.data)
     }
 
     if (result.error) {
