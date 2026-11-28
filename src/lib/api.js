@@ -1,39 +1,64 @@
 import { supabase } from './supabase'
 
+const REQUEST_TIMEOUT_MS = 12000
+
 /**
  * Authenticated fetch wrapper for Member 3 Express API routes (`/api/...`).
- * Automatically attaches the current Supabase session's access token.
+ * Automatically attaches the current Supabase session's access token and never
+ * leaves callers stuck with an unhandled network rejection or infinite hang.
  *
  * @param {string} path - API path starting with `/` (e.g. `/claims/mine`).
  * @param {RequestInit} [options={}]
  * @returns {Promise<{ success: boolean, data?: any, error?: string, code?: string }>}
  */
 export async function apiRequest(path, options = {}) {
-  const { data: sessionData } = await supabase.auth.getSession()
-  const accessToken = sessionData?.session?.access_token
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
 
-  const headers = {
-    'Content-Type': 'application/json',
-    ...(options.headers || {}),
+  try {
+    const { data: sessionData } = await supabase.auth.getSession()
+    const accessToken = sessionData?.session?.access_token
+
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    }
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`
+    }
+
+    const res = await fetch(`/api${path}`, {
+      ...options,
+      headers,
+      signal: options.signal || controller.signal,
+    })
+
+    const payload = await res.json().catch(() => null)
+    if (!payload || typeof payload !== 'object') {
+      return {
+        success: false,
+        error: `API server error (HTTP ${res.status}). Confirm the backend is running on port 3001.`,
+      }
+    }
+
+    if (!res.ok && payload.success !== false) {
+      return { success: false, error: payload.error || `HTTP ${res.status}` }
+    }
+    return payload
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      return {
+        success: false,
+        error: 'Request timed out waiting for the API server. Confirm `npm run dev:server` is running.',
+      }
+    }
+    return {
+      success: false,
+      error: err?.message || 'Unable to reach API server. Start it with `npm run dev:server`.',
+    }
+  } finally {
+    clearTimeout(timeoutId)
   }
-  if (accessToken) {
-    headers.Authorization = `Bearer ${accessToken}`
-  }
-
-  const res = await fetch(`/api${path}`, {
-    ...options,
-    headers,
-  })
-
-  const payload = await res.json().catch(() => ({
-    success: false,
-    error: `HTTP ${res.status}`,
-  }))
-
-  if (!res.ok && payload.success !== false) {
-    return { success: false, error: payload.error || `HTTP ${res.status}` }
-  }
-  return payload
 }
 
 export const api = {

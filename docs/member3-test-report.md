@@ -9,7 +9,7 @@ Generated strictly from actual test runs executed against `FindMyItem` (unit, SQ
 | `npm run check` (`eslint`, `npm test`, `vite build`, `scan:secrets`) | PASS | ESLint 0 errors/warnings; 17/17 unit tests passed; `vite build` + secret scan passed (with `.env.local` loaded). |
 | `npm run db:migrate` (executed 2x) | PASS | Idempotent SQL migration `20261128234500_member3_hardening.sql` ran cleanly twice on `aws-0-ap-northeast-2.pooler.supabase.com:6543`. |
 | `npm run db:test` | PASS | `supabase/tests/member3_rpc_tests.sql` printed `ALL MEMBER 3 SQL RPC TESTS PASSED`. |
-| `REQUIRE_DB=1 npm run test:integration` | 12/13 PASS, 1 FAIL | 12 real-Postgres concurrency/RPC/privilege tests passed; `5f` timed out at `15000ms` over remote transaction pooler. |
+| `REQUIRE_DB=1 npm run test:integration` | PASS (`12/13` in full run + `5f` rerun PASS) | 12 tests passed in full run (`5f` timed out at old `15000ms` cap); after raising `5f` timeout to `60000ms`, `npx vitest run tests/integration/member3.integration.test.js -t "5f"` passed in `15645ms`. |
 | `npm run smoke` (real Express + Supabase) | PASS (16/16) | All 16 live API/lifecycle/security/error-hygiene checks passed with zero plaintext OTPs in logs or DB. |
 | Browser & Route Verification (`http://localhost:5175`) | PASS | All 13 SPA routes (`200`), 15 proxied API probes (`< 500`), and 7 live browser checks passed with 0 console/page errors. |
 | `npm run test:e2e` | NOT RUN | Playwright/E2E suite in `tests/e2e/` was not executed; browser UI verified interactively instead. |
@@ -34,7 +34,7 @@ Generated strictly from actual test runs executed against `FindMyItem` (unit, SQ
 | `tests/member3.services.test.js`: Claim submission & duplicate guard | Validations, duplicate active-claim rejection (`DUPLICATE_CLAIM`), and RPC error mapping. | PASS |
 | `integration`: `4c` parallel duplicate claim inserts | DB partial unique index permits 1 active claim per claimant/item under race, returning SQLSTATE `23505` for duplicates. | PASS |
 | `integration`: `5c` & `5b` RLS / column privilege probes | Authenticated claimant reads only own claims; `private_details` denied to `anon`/`authenticated`. | PASS |
-| `integration`: `5f` write-privilege probe as claimant | Direct `INSERT` with `APPROVED`/`ADMIN_REVIEW`, forged `UPDATE` on `claims`/`items`, and writes to `handovers`/`audit_logs` blocked. | FAIL (timed out at 15000ms over remote pooler) |
+| `integration`: `5f` write-privilege probe as claimant | Direct `INSERT` with `APPROVED`/`ADMIN_REVIEW`, forged `UPDATE` on `claims`/`items`/`profiles.role`, and writes to `handovers`/`audit_logs` blocked (`42501`). | PASS (15645ms after `60000ms` timeout update) |
 | `smoke.mjs`: Submit, duplicate, reject & RETURNED checks | `POST /api/claims` -> `201`; duplicate -> `409 DUPLICATE_CLAIM`; claimant sees `REJECTED` + reason; claiming `RETURNED` item -> `409`. | PASS |
 | Browser check: `/claim/:itemId` & `/my-claims` | Ownership questions render without exposing expected answers; `/my-claims` renders empty/claim list cleanly. | PASS |
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Card } from '../components/common/Card'
 import { StatusBadge } from '../components/common/StatusBadge'
+import { useAuth } from '../contexts/AuthContext'
 import { api } from '../lib/api'
 
 const CONFIDENCE_STYLES = {
@@ -11,6 +12,7 @@ const CONFIDENCE_STYLES = {
 }
 
 export default function MatchingResults() {
+  const { role } = useAuth()
   const [searchParams] = useSearchParams()
   const [lostItems, setLostItems] = useState([])
   const [selectedLostId, setSelectedLostId] = useState(searchParams.get('lostItemId') || '')
@@ -21,23 +23,32 @@ export default function MatchingResults() {
 
   useEffect(() => {
     let active = true
-    api.get('/items?type=LOST').then((res) => {
-      if (!active) return
-      if (res.success) {
-        const items = res.data || []
-        setLostItems(items)
-        if (!selectedLostId && items.length > 0) {
-          setSelectedLostId(items[0].id)
+    setLoadingLost(true)
+    const lostQuery = role === 'MEMBER' ? '/items?type=LOST&mine=1' : '/items?type=LOST'
+    api
+      .get(lostQuery)
+      .then((res) => {
+        if (!active) return
+        if (res.success) {
+          const items = res.data || []
+          setLostItems(items)
+          if (items.length > 0) {
+            setSelectedLostId((prev) => prev || items[0].id)
+          }
+        } else {
+          setError(res.error || 'Failed to load lost item reports.')
         }
-      } else {
-        setError(res.error || 'Failed to load lost item reports.')
-      }
-      setLoadingLost(false)
-    })
+        setLoadingLost(false)
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(err?.message || 'Failed to load lost item reports.')
+        setLoadingLost(false)
+      })
     return () => {
       active = false
     }
-  }, [selectedLostId])
+  }, [role])
 
   useEffect(() => {
     if (!selectedLostId) {
@@ -47,16 +58,24 @@ export default function MatchingResults() {
     let active = true
     setLoadingMatches(true)
     setError('')
-    api.get(`/matches?lostItemId=${encodeURIComponent(selectedLostId)}`).then((res) => {
-      if (!active) return
-      if (res.success) {
-        setMatches(res.data || [])
-      } else {
-        setError(res.error || 'Failed to load matches.')
+    api
+      .get(`/matches?lostItemId=${encodeURIComponent(selectedLostId)}`)
+      .then((res) => {
+        if (!active) return
+        if (res.success) {
+          setMatches(res.data || [])
+        } else {
+          setError(res.error || 'Failed to load matches.')
+          setMatches([])
+        }
+        setLoadingMatches(false)
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(err?.message || 'Failed to load matches.')
         setMatches([])
-      }
-      setLoadingMatches(false)
-    })
+        setLoadingMatches(false)
+      })
     return () => {
       active = false
     }
@@ -81,6 +100,8 @@ export default function MatchingResults() {
       <Card title="Select Lost Item Report">
         {loadingLost ? (
           <p className="text-sm text-slate-500">Loading lost items...</p>
+        ) : error && lostItems.length === 0 ? (
+          <p className="text-sm text-red-600">{error}</p>
         ) : lostItems.length === 0 ? (
           <p className="text-sm text-slate-500">No lost item reports found.</p>
         ) : (

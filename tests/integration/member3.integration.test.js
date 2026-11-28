@@ -538,7 +538,7 @@ describeDb('Member 3 Real PostgreSQL Integration, Concurrency & Privilege Tests'
       ids.custodian,
       ids.admin,
     ])
-  }, 15000)
+  }, 60000)
 
   it('5d-5e. audit_logs immutability across postgres/service_role/authenticated/anon & ON DELETE RESTRICT on referenced profile', async () => {
     const ids = await seedFixture()
@@ -721,5 +721,5 @@ describeDb('Member 3 Real PostgreSQL Integration, Concurrency & Privilege Tests'
       ids.custodian,
       ids.admin,
     ])
-  }, 15000)
+  }, 60000)
 })
