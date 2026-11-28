@@ -1,4 +1,5 @@
 import React from 'react'
+import { cn } from '../../utils'
 
 /**
  * Table component for displaying data

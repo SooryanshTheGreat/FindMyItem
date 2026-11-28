@@ -1,3 +1,5 @@
+import React from 'react'
+
 /**
  * Class Name Merge utility - Tailwind class combiner
  * Similar to clsx but with better tree-shaking support

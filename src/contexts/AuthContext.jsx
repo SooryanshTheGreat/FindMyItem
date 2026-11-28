@@ -11,28 +11,58 @@ const AuthContext = createContext({
   role: 'MEMBER',
 })
 
+async function fetchProfileRole(userId) {
+  if (!userId) return null
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', userId)
+      .single()
+    if (error || !data?.role) return 'MEMBER'
+    return String(data.role)
+  } catch {
+    return 'MEMBER'
+  }
+}
+
 // Provider
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null)
+  const [role, setRole] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  // Initialize session on mount
+  // Initialize session and resolved string role on mount
   useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data }) => {
-      setUser(data.session?.user ?? null)
+    let active = true
+
+    const syncSession = async (session) => {
+      const nextUser = session?.user ?? null
+      if (!nextUser) {
+        if (!active) return
+        setUser(null)
+        setRole(null)
+        setLoading(false)
+        return
+      }
+      const nextRole = await fetchProfileRole(nextUser.id)
+      if (!active) return
+      setUser(nextUser)
+      setRole(nextRole)
       setLoading(false)
+    }
+
+    supabase.auth.getSession().then(({ data }) => syncSession(data.session))
+
+    // Defer profile lookup off the auth callback stack to avoid Supabase lock re-entrancy
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      queueMicrotask(() => {
+        syncSession(session)
+      })
     })
 
-    // Listen for auth changes
-    const { data: authListener } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        setUser(session?.user ?? null)
-        setLoading(false)
-      }
-    )
-
     return () => {
+      active = false
       authListener.subscription.unsubscribe()
     }
   }, [])
@@ -44,18 +74,22 @@ export const AuthProvider = ({ children }) => {
       password,
     })
     if (error) throw error
+    const nextRole = await fetchProfileRole(data.user?.id)
+    setUser(data.user)
+    setRole(nextRole)
+    setLoading(false)
     return data.user
   }
 
   // Sign up with email/password
-  const signUp = async (email, password, fullName, role = 'MEMBER') => {
+  const signUp = async (email, password, fullName, initialRole = 'MEMBER') => {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
         data: {
           full_name: fullName,
-          role,
+          role: initialRole,
         },
       },
     })
@@ -68,17 +102,7 @@ export const AuthProvider = ({ children }) => {
     const { error } = await supabase.auth.signOut()
     if (error) throw error
     setUser(null)
-  }
-
-  // Get user role from profiles table
-  const getRole = async () => {
-    if (!user) return 'MEMBER'
-    const { data } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
-    return data?.role ?? 'MEMBER'
+    setRole(null)
   }
 
   const value = {
@@ -87,7 +111,7 @@ export const AuthProvider = ({ children }) => {
     signIn,
     signUp,
     signOut,
-    role: getRole(),
+    role,
   }
 
   return (
