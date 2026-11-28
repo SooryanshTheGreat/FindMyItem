@@ -1,0 +1,37 @@
+# See https://github.com/github/gitignore for more entries
+node_modules/
+/dist
+/.env.local
+/.env.*.local
+/tailwind.config.js
+/.vite
+
+# Dependencies
+/node_modules
+/yarn.lock
+/p-lock.json
+
+# Environment variables
+.env.local
+.env.*.local
+
+# Production build
+/dist
+/.vercel
+
+# IDE
+/.idea/
+/.vscode/
+*.code-workspace
+
+# OS
+.DS_Store
+/Local/
+/Local/
+/Mac/
+/Trash
+
+# Binary
+*.pem
+*.key
+*.crt
