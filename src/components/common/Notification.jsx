@@ -1,39 +1,32 @@
-import React from 'react'
-import { useToast } from '@sonner/react'
+import { toast } from 'sonner'
 
 /**
- * Toast notifications using Sonner
+ * Toast notifications using Sonner.
+ *
+ * `sonner` is the installed toast library used by the rest of the app
+ * (`App.jsx` mounts <Toaster /> and pages import `{ toast }`). The previous
+ * version imported `useToast` from `@sonner/react`, a package that does not
+ * exist, so this module could not be resolved at all. It now uses the real
+ * `toast` object and keeps the same helper surface.
  */
 export const useNotifications = () => {
-  const toast = useToast()
+  const notify = (type, title, description) => {
+    const fn = toast[type] ?? toast
+    return fn(title, description ? { description } : undefined)
+  }
 
   return {
-    success: (title, description) =>
-      toast.success(title, {
-        description,
-        action: [
-          { label: 'Undo', onClick: () => {} }
-        ],
-      }),
-    error: (title, description) =>
-      toast.error(title, {
-        description,
-      }),
-    warning: (title, description) =>
-      toast.warning(title, {
-        description,
-      }),
-    info: (title, description) =>
-      toast.info(title, {
-        description,
-      }),
+    success: (title, description) => notify('success', title, description),
+    error: (title, description) => notify('error', title, description),
+    warning: (title, description) => notify('warning', title, description),
+    info: (title, description) => notify('info', title, description),
   }
 }
 
 /**
- * Pre-styled notification helpers
+ * Pre-styled notification trigger (kept for backwards compatibility).
  */
-export const Notification = ({ type = 'success', title, description, duration }) => {
+export const Notification = ({ type = 'success', title, description }) => {
   const { success, error, warning, info } = useNotifications()
 
   const handlers = {

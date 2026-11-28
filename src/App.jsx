@@ -8,7 +8,7 @@ import { ReportItemForm } from './components/items/ReportItemForm'
 import { SuggestedMatchesList } from './components/items/SuggestedMatchesList'
 import { ItemDetailPage } from './pages/items/ItemDetailPage'
 import { ItemMatchesPage } from './pages/items/ItemMatchesPage'
-import { ITEM_TYPES } from './utils/dbContract.js'
+import { ITEM_TYPES, normalizeRole } from './utils/dbContract.js'
 import AdminDashboard from './pages/AdminDashboard'
 import AuditLog from './pages/AuditLog'
 import ClaimForm from './pages/ClaimForm'
@@ -132,7 +132,7 @@ function RequireRole({ allowedRoles, children }) {
   if (!user) {
     return <Navigate to="/login" replace />
   }
-  if (allowedRoles && !allowedRoles.includes(role)) {
+  if (allowedRoles && !allowedRoles.includes(normalizeRole(role))) {
     return <Navigate to="/unauthorized" replace />
   }
   return children
@@ -140,8 +140,8 @@ function RequireRole({ allowedRoles, children }) {
 
 function LiveNavBar() {
   const { user, role } = useAuth()
-  const isAdmin = role === 'ADMIN'
-  const isCustodian = role === 'CUSTODIAN'
+  const isAdmin = normalizeRole(role) === 'ADMIN'
+  const isCustodian = normalizeRole(role) === 'CUSTODIAN'
 
   return (
     <nav className="bg-white shadow-sm border-b border-slate-200">
@@ -234,7 +234,7 @@ function LiveRoutes() {
         }
       />
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<Placeholder title="Register" />} />
+      <Route path="/register" element={<LoginPage initialMode="register" />} />
       <Route path="/unauthorized" element={<AccessDenied />} />
 
       {/* Member — items & matching */}

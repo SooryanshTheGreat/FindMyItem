@@ -1,18 +1,14 @@
-import React from 'react'
-import { Link, useLocation } from 'react-router-dom'
-import { Menu, X, Search } from 'lucide-react'
-import { cn } from '../../utils'
+import { Link } from 'react-router-dom'
+import { Menu, Search } from 'lucide-react'
 
 /**
  * Top navigation bar with mobile sidebar toggle
  */
-export const NavBar = ({ 
+export const NavBar = ({
   title = 'Find My Item',
   showSearch = true,
   onSearch = () => {}
 }) => {
-  const location = useLocation()
-
   return (
     <nav className="bg-white border-b border-slate-200 shadow-sm h-16 flex items-center px-4 sm:px-6 lg:px-8">
       <div className="flex items-center space-x-8">

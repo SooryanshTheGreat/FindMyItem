@@ -4,6 +4,7 @@ import { Card } from '../components/common/Card'
 import { StatusBadge } from '../components/common/StatusBadge'
 import { useAuth } from '../contexts/AuthContext'
 import { api } from '../lib/api'
+import { ROLES, normalizeRole } from '../utils/dbContract.js'
 
 const CONFIDENCE_STYLES = {
   High: 'bg-emerald-100 text-emerald-800',
@@ -24,7 +25,8 @@ export default function MatchingResults() {
   useEffect(() => {
     let active = true
     setLoadingLost(true)
-    const lostQuery = role === 'MEMBER' ? '/items?type=LOST&mine=1' : '/items?type=LOST'
+    const lostQuery =
+      normalizeRole(role) === ROLES.MEMBER ? '/items?type=LOST&mine=1' : '/items?type=LOST'
     api
       .get(lostQuery)
       .then((res) => {

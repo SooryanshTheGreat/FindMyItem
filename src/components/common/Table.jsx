@@ -1,4 +1,4 @@
-import React from 'react'
+
 import { cn } from '../../utils'
 
 /**
@@ -28,7 +28,7 @@ export const Table = ({
   return (
     <div className="overflow-x-auto">
       <table className={tableClass}>
-        <thead>
+        <thead className={theadClass}>
           <tr>
             {headers.map((header, i) => (
               <th key={i} className={cn(

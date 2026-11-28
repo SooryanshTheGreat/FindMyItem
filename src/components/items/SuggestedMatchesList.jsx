@@ -1,4 +1,4 @@
-import React from 'react'
+
 import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, ArrowRight, AlertCircle, Sparkles } from 'lucide-react'
 import { formatDate } from '../../utils'
