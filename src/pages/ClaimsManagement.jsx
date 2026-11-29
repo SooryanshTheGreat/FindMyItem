@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
+import AdminLayout from '../components/layout/AdminLayout'
 import { Button } from '../components/common/Button'
 import { Card } from '../components/common/Card'
 import { Input } from '../components/common/Input'
@@ -8,7 +9,7 @@ import { StatusBadge } from '../components/common/StatusBadge'
 import { Table } from '../components/common/Table'
 import { api } from '../lib/api'
 
-const STATUS_OPTIONS = ['', 'PENDING', 'APPROVED', 'ADMIN_REVIEW', 'COMPLETED', 'REJECTED']
+const STATUS_OPTIONS = ['', 'pending', 'approved', 'admin_review', 'completed', 'rejected']
 
 export default function ClaimsManagement() {
   const [claims, setClaims] = useState([])
@@ -109,7 +110,7 @@ export default function ClaimsManagement() {
     ID: c.id.slice(0, 8),
     Item: c.item?.title || c.item_id,
     Claimant: c.claimant?.full_name || c.claimant?.email || c.claimant_id,
-    Status: <StatusBadge status={c.status.toLowerCase()} />,
+    Status: <StatusBadge status={String(c.claim_status || '').toLowerCase()} />,
     Created: new Date(c.created_at).toLocaleString(),
     Action: (
       <Button size="sm" variant="outline" onClick={() => openVerificationPanel(c.id)}>
@@ -119,14 +120,15 @@ export default function ClaimsManagement() {
   }))
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-slate-900">Claims Management & Verification</h1>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-        >
+    <AdminLayout>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Claims Management &amp; Verification</h1>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#151E30] text-slate-900 dark:text-slate-100 px-3 py-2 text-sm"
+          >
           {STATUS_OPTIONS.map((s) => (
             <option key={s || 'ALL'} value={s}>
               {s || 'All Statuses'}
@@ -136,14 +138,14 @@ export default function ClaimsManagement() {
       </div>
 
       {issuedOtp && (
-        <Card className="border-green-300 bg-green-50" title="One-Time Handover OTP (Shown Once)">
-          <p className="text-sm text-green-900">
+        <Card className="border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-950/30" title="One-Time Handover OTP (Shown Once)">
+          <p className="text-sm text-green-900 dark:text-green-200">
             Claim <code>{issuedOtp.claimId}</code> approved. Provide this OTP to the claimant in person:
           </p>
-          <p className="mt-2 text-3xl font-mono font-bold tracking-widest text-green-800">
+          <p className="mt-2 text-3xl font-mono font-bold tracking-widest text-green-800 dark:text-green-300">
             {issuedOtp.otp}
           </p>
-          <p className="mt-1 text-xs text-green-700">Expires: {new Date(issuedOtp.expiresAt).toLocaleString()}</p>
+          <p className="mt-1 text-xs text-green-700 dark:text-green-400">Expires: {new Date(issuedOtp.expiresAt).toLocaleString()}</p>
           <div className="mt-3">
             <Link
               to={`/custodian/handover?claimId=${encodeURIComponent(issuedOtp.claimId)}`}
@@ -159,23 +161,23 @@ export default function ClaimsManagement() {
         <Card title={`Verification Panel — Claim ${detail.claim.id}`}>
           <div className="grid md:grid-cols-2 gap-4 text-sm">
             <div>
-              <p className="font-semibold text-slate-700">Item</p>
-              <p>{detail.claim.item?.title} ({detail.claim.item?.category})</p>
-              <p className="text-slate-500">
+              <p className="font-semibold text-slate-700 dark:text-slate-200">Item</p>
+              <p className="text-slate-900 dark:text-slate-100">{detail.claim.item?.title} ({detail.claim.item?.category})</p>
+              <p className="text-slate-500 dark:text-slate-400">
                 Shelf: {detail.claim.item?.shelf_location || 'N/A'} | Tag: {detail.claim.item?.tag_number || 'N/A'}
               </p>
-              <p className="mt-2 font-semibold text-slate-700">Claimant</p>
-              <p>{detail.claim.claimant?.full_name} ({detail.claim.claimant?.email})</p>
-              <p className="mt-2">
-                Current Status: <StatusBadge status={detail.claim.status.toLowerCase()} />
+              <p className="mt-2 font-semibold text-slate-700 dark:text-slate-200">Claimant</p>
+              <p className="text-slate-900 dark:text-slate-100">{detail.claim.claimant?.full_name} ({detail.claim.claimant?.email})</p>
+              <p className="mt-2 text-slate-700 dark:text-slate-300">
+                Current Status: <StatusBadge status={String(detail.claim.claim_status || '').toLowerCase()} />
               </p>
             </div>
             <div>
-              <p className="font-semibold text-slate-700">Private Ownership Answer Evaluation</p>
-              <p className="text-slate-600 mb-2">
+              <p className="font-semibold text-slate-700 dark:text-slate-200">Private Ownership Answer Evaluation</p>
+              <p className="text-slate-600 dark:text-slate-300 mb-2">
                 Match Score: <strong>{detail.verification?.evaluation?.matchScore ?? 'N/A'}%</strong>
               </p>
-              <pre className="rounded bg-slate-100 p-2 text-xs overflow-x-auto max-h-40">
+              <pre className="rounded bg-slate-100 dark:bg-slate-900/70 text-slate-800 dark:text-slate-200 p-2 text-xs overflow-x-auto max-h-40 border border-slate-200 dark:border-slate-800">
                 {JSON.stringify(
                   detail.verification?.evaluation?.details || detail.claim.answers,
                   null,
@@ -193,7 +195,7 @@ export default function ClaimsManagement() {
               placeholder="Reason or desk verification notes"
             />
             <div className="flex flex-wrap gap-3">
-              {detail.claim.status === 'PENDING' && (
+              {detail.claim.claim_status === 'pending' && (
                 <>
                   <Button disabled={busy} onClick={() => handleReview('approve')}>
                     Approve & Issue OTP
@@ -203,7 +205,7 @@ export default function ClaimsManagement() {
                   </Button>
                 </>
               )}
-              {detail.claim.status === 'ADMIN_REVIEW' && (
+              {detail.claim.claim_status === 'admin_review' && (
                 <>
                   <Button disabled={busy} onClick={() => handleResolveAdminReview('REISSUE_OTP')}>
                     Admin: Reissue OTP
@@ -231,6 +233,7 @@ export default function ClaimsManagement() {
           <Table headers={headers} rows={rows} />
         )}
       </Card>
-    </div>
+      </div>
+    </AdminLayout>
   )
 }

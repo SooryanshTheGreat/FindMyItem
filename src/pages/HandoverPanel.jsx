@@ -51,11 +51,12 @@ export default function HandoverPanel() {
             placeholder="123456"
             required
           />
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+          <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
             <input
               type="checkbox"
               checked={idVerified}
               onChange={(e) => setIdVerified(e.target.checked)}
+              className="rounded border-slate-300 dark:border-slate-700 text-primary-600 focus:ring-primary-500"
             />
             Physical college/government ID verified against claimant profile
           </label>
@@ -77,7 +78,7 @@ export default function HandoverPanel() {
 
       {result && (
         <Card title={result.success ? 'Handover Complete' : 'Verification Failed'}>
-          <pre className="text-xs bg-slate-100 p-3 rounded overflow-x-auto">
+          <pre className="text-xs bg-slate-100 dark:bg-slate-900/70 text-slate-800 dark:text-slate-200 p-3 rounded border border-slate-200 dark:border-slate-800 overflow-x-auto">
             {JSON.stringify(result, null, 2)}
           </pre>
         </Card>

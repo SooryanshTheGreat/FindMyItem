@@ -7,11 +7,11 @@ import { cn } from '../../utils'
 export const Card = ({ children, className, title, titleClassName }) => {
   return (
     <div className={cn(
-      'rounded-lg border border-slate-200 bg-white shadow-sm p-6',
+      'rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#151E30] shadow-sm p-6 transition-colors duration-200',
       className
     )}>
       {title && (
-        <h3 className={cn('text-lg font-medium text-slate-900 mb-4', titleClassName)}>
+        <h3 className={cn('text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4', titleClassName)}>
           {title}
         </h3>
       )}

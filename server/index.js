@@ -110,8 +110,10 @@ async function authenticate(req, res, next) {
 }
 
 function requireRole(allowedRoles) {
+  const normalized = allowedRoles.map((r) => String(r).toLowerCase())
   return (req, res, next) => {
-    if (!req.auth || !allowedRoles.includes(req.auth.role)) {
+    const userRole = String(req.auth?.role || '').toLowerCase()
+    if (!req.auth || !normalized.includes(userRole)) {
       return res.status(403).json({
         success: false,
         error: `Forbidden: requires role in [${allowedRoles.join(', ')}].`,
@@ -133,7 +135,7 @@ app.get('/api/auth/me', authenticate, (req, res) => {
   res.json({ success: true, data: req.auth })
 })
 
-// Safe item list & lost-item matches for signed-in users (never exposes private_details)
+// Safe item list & lost-item matches for signed-in users (never exposes hidden_details)
 app.get('/api/items', authenticate, async (req, res) => {
   try {
     let query = supabaseAdmin
@@ -141,8 +143,8 @@ app.get('/api/items', authenticate, async (req, res) => {
       .select(SAFE_ITEM_COLUMNS)
       .order('created_at', { ascending: false })
       .limit(100)
-    if (req.query.type) query = query.eq('type', String(req.query.type))
-    if (req.query.mine === '1') query = query.eq('reporter_id', req.auth.userId)
+    if (req.query.type) query = query.eq('type', String(req.query.type).toLowerCase())
+    if (req.query.mine === '1') query = query.eq('created_by', req.auth.userId)
 
     const { data, error } = await query
     if (error) {
@@ -185,8 +187,8 @@ app.get('/api/matches', authenticate, async (req, res) => {
     const { data: foundItems, error: foundErr } = await supabaseAdmin
       .from('items')
       .select(SAFE_ITEM_COLUMNS)
-      .eq('type', 'FOUND')
-      .not('status', 'in', '("RETURNED","DISPOSED","TRANSFERRED","CLAIMED")')
+      .eq('type', 'found')
+      .not('status', 'in', '("returned","disposed","transferred","claimed")')
 
     if (foundErr) {
       return res.status(500).json({ success: false, error: 'Failed to fetch found items.', code: ERROR_CODES.DATABASE_ERROR })

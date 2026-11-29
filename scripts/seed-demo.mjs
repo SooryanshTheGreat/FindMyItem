@@ -11,9 +11,9 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
 const DEMO_PASSWORD = process.env.DEMO_USER_PASSWORD || 'DemoPass123!'
 
 const DEMO_ACCOUNTS = [
-  { email: 'demo.claimant@demo.local', fullName: 'Demo Claimant', role: 'MEMBER' },
-  { email: 'demo.custodian@demo.local', fullName: 'Demo Custodian', role: 'CUSTODIAN' },
-  { email: 'demo.admin@demo.local', fullName: 'Demo Admin', role: 'ADMIN' },
+  { email: 'demo.claimant@demo.local', fullName: 'Demo Claimant', role: 'member' },
+  { email: 'demo.custodian@demo.local', fullName: 'Demo Custodian', role: 'custodian' },
+  { email: 'demo.admin@demo.local', fullName: 'Demo Admin', role: 'admin' },
 ]
 
 const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -68,8 +68,8 @@ async function ensureLostItem(claimantId, today) {
   const { data: existing, error: selErr } = await supabaseAdmin
     .from('items')
     .select('id, title, status')
-    .eq('type', 'LOST')
-    .eq('reporter_id', claimantId)
+    .eq('type', 'lost')
+    .eq('created_by', claimantId)
     .eq('title', title)
     .limit(1)
     .maybeSingle()
@@ -77,15 +77,15 @@ async function ensureLostItem(claimantId, today) {
   if (selErr) throw new Error(`Failed querying demo LOST item: ${selErr.message}`)
 
   const payload = {
-    type: 'LOST',
+    type: 'lost',
     category: 'Electronics',
     title,
     description: 'Black wireless earbuds in matte charging case lost on Library 2nd floor.',
     color: 'black',
     location: 'Library',
-    date_reported: today,
-    reporter_id: claimantId,
-    status: 'REPORTED',
+    date_lost_or_found: today,
+    created_by: claimantId,
+    status: 'reported',
   }
 
   if (existing) {
@@ -119,7 +119,6 @@ async function ensureFoundItem(spec) {
   if (selErr) throw new Error(`Failed querying ${spec.tag_number}: ${selErr.message}`)
 
   if (existing) {
-    // Keep existing claims/status if a demo run is already underway; refresh metadata/questions safely.
     const { data, error } = await supabaseAdmin
       .from('items')
       .update({
@@ -130,7 +129,7 @@ async function ensureFoundItem(spec) {
         location: spec.location,
         shelf_location: spec.shelf_location,
         custodian_id: spec.custodian_id,
-        private_details: spec.private_details,
+        hidden_details: spec.hidden_details,
       })
       .eq('id', existing.id)
       .select('id, title, status')
@@ -161,24 +160,24 @@ async function main() {
   }
 
   const today = new Date().toISOString().slice(0, 10)
-  const lostItem = await ensureLostItem(users.MEMBER.id, today)
+  const lostItem = await ensureLostItem(users.member.id, today)
 
-  const custodianId = users.CUSTODIAN.id
+  const custodianId = users.custodian.id
   const foundSpecs = [
     {
-      type: 'FOUND',
+      type: 'found',
       category: 'Electronics',
       title: 'Black earbuds with charging case',
       description: 'Matte black wireless earbuds in charging case found near Library study desks.',
       color: 'black',
       location: 'Library',
-      date_reported: today,
-      reporter_id: custodianId,
+      date_lost_or_found: today,
+      created_by: custodianId,
       custodian_id: custodianId,
-      status: 'IN_STOCK',
+      status: 'in_stock',
       tag_number: 'DEMO-FOUND-001',
       shelf_location: 'Shelf-A1',
-      private_details: [
+      hidden_details: JSON.stringify([
         {
           id: 'q_1',
           question: 'What sticker or mark is inside the charging case lid?',
@@ -189,49 +188,49 @@ async function main() {
           question: 'Which ear tip is mismatched or missing?',
           answer: 'Left medium silicone tip',
         },
-      ],
+      ]),
     },
     {
-      type: 'FOUND',
+      type: 'found',
       category: 'Other',
       title: 'Blue water bottle',
       description: 'Insulated blue bottle found on Cafeteria table.',
       color: 'blue',
       location: 'Cafeteria',
-      date_reported: today,
-      reporter_id: custodianId,
+      date_lost_or_found: today,
+      created_by: custodianId,
       custodian_id: custodianId,
-      status: 'IN_STOCK',
+      status: 'in_stock',
       tag_number: 'DEMO-FOUND-002',
       shelf_location: 'Shelf-B4',
-      private_details: [
+      hidden_details: JSON.stringify([
         {
           id: 'q_1',
           question: 'What brand name is stamped on the base?',
           answer: 'HydroFlask',
         },
-      ],
+      ]),
     },
     {
-      type: 'FOUND',
+      type: 'found',
       category: 'Documents',
       title: 'Student ID card',
       description: 'University student ID card found near Gym reception.',
       color: 'white',
       location: 'Gym',
-      date_reported: today,
-      reporter_id: custodianId,
+      date_lost_or_found: today,
+      created_by: custodianId,
       custodian_id: custodianId,
-      status: 'IN_STOCK',
+      status: 'in_stock',
       tag_number: 'DEMO-FOUND-003',
       shelf_location: 'Safe-C2',
-      private_details: [
+      hidden_details: JSON.stringify([
         {
           id: 'q_1',
           question: 'What are the last 4 digits on the student ID card?',
           answer: '4829',
         },
-      ],
+      ]),
     },
   ]
 
@@ -247,7 +246,7 @@ async function main() {
   }
   console.log('\nDemo Logins (shared password for all three):')
   console.log(`  Password:  ${DEMO_PASSWORD}`)
-  for (const roleKey of ['MEMBER', 'CUSTODIAN', 'ADMIN']) {
+  for (const roleKey of ['member', 'custodian', 'admin']) {
     console.log(`  ${roleKey.padEnd(9)}: ${users[roleKey].email}`)
   }
   console.log('\nExpected High-match ownership answers for "Black earbuds with charging case":')

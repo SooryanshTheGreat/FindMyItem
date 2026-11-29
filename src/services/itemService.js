@@ -544,20 +544,20 @@ export function validateAndNormalizeItemInput(
   }
 
   if (itemData.description !== undefined) {
-    payload[ITEM_COLUMNS.DESCRIPTION] = cleanString(itemData.description)
+    payload[ITEM_COLUMNS.DESCRIPTION] = cleanString(itemData.description) ?? ''
   }
 
   const rawColour = itemData.color !== undefined ? itemData.color : itemData.colour
   if (rawColour !== undefined) {
-    payload[ITEM_COLUMNS.COLOR] = cleanString(rawColour)
+    payload[ITEM_COLUMNS.COLOR] = cleanString(rawColour) ?? ''
   }
 
   if (itemData.brand !== undefined) {
-    payload[ITEM_COLUMNS.BRAND] = cleanString(itemData.brand)
+    payload[ITEM_COLUMNS.BRAND] = cleanString(itemData.brand) ?? ''
   }
 
   if (itemData.location !== undefined) {
-    payload[ITEM_COLUMNS.LOCATION] = cleanString(itemData.location)
+    payload[ITEM_COLUMNS.LOCATION] = cleanString(itemData.location) ?? ''
   }
 
   const rawDate =
@@ -616,7 +616,7 @@ export function validateAndNormalizeItemInput(
   const rawPrivateDetails =
     itemData[ITEM_COLUMNS.PRIVATE_DETAILS] ?? itemData.private_details
   if (rawPrivateDetails !== undefined) {
-    payload[ITEM_COLUMNS.PRIVATE_DETAILS] = cleanString(rawPrivateDetails)
+    payload[ITEM_COLUMNS.PRIVATE_DETAILS] = cleanString(rawPrivateDetails) ?? ''
   }
   if (itemData.tag_number !== undefined) {
     payload[ITEM_COLUMNS.TAG_NUMBER] = cleanString(itemData.tag_number)

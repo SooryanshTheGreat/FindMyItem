@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import AdminLayout from '../components/layout/AdminLayout'
 import { Button } from '../components/common/Button'
 import { Card } from '../components/common/Card'
 import { Input } from '../components/common/Input'
@@ -9,16 +10,16 @@ import { api } from '../lib/api'
 
 const INVENTORY_STATUS_OPTIONS = [
   '',
-  'REPORTED',
-  'IN_CUSTODY',
-  'IN_STOCK',
-  'CLAIMED',
-  'RETURNED',
-  'DISPOSED',
-  'TRANSFERRED',
+  'reported',
+  'in_custody',
+  'in_stock',
+  'claimed',
+  'returned',
+  'disposed',
+  'transferred',
 ]
 
-const TRANSITION_TARGETS = ['IN_CUSTODY', 'IN_STOCK', 'DISPOSED', 'TRANSFERRED']
+const TRANSITION_TARGETS = ['in_custody', 'in_stock', 'disposed', 'transferred']
 
 export default function InventoryManagement() {
   const [items, setItems] = useState([])
@@ -31,7 +32,7 @@ export default function InventoryManagement() {
   const [loading, setLoading] = useState(true)
 
   const [selectedItem, setSelectedItem] = useState(null)
-  const [targetStatus, setTargetStatus] = useState('IN_STOCK')
+  const [targetStatus, setTargetStatus] = useState('in_stock')
   const [remarks, setRemarks] = useState('')
   const [transferDestination, setTransferDestination] = useState('')
   const [updating, setUpdating] = useState(false)
@@ -66,7 +67,7 @@ export default function InventoryManagement() {
     const res = await api.post(`/admin/inventory/${selectedItem.id}/status`, {
       status: targetStatus,
       remarks,
-      transferDestination: targetStatus === 'TRANSFERRED' ? transferDestination : null,
+      transferDestination: targetStatus === 'transferred' ? transferDestination : null,
     })
     setUpdating(false)
     if (!res.success) {
@@ -93,7 +94,7 @@ export default function InventoryManagement() {
         variant="outline"
         onClick={() => {
           setSelectedItem(item)
-          setTargetStatus(item.status === 'REPORTED' ? 'IN_CUSTODY' : 'IN_STOCK')
+          setTargetStatus(item.status === 'reported' ? 'in_custody' : 'in_stock')
           setRemarks('')
           setTransferDestination('')
         }}
@@ -104,11 +105,12 @@ export default function InventoryManagement() {
   }))
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-6">
-      <div className="flex flex-wrap justify-between items-center gap-4">
-        <h1 className="text-2xl font-bold text-slate-900">Inventory Management</h1>
-        <span className="text-sm text-slate-500">Total found items: {totalCount}</span>
-      </div>
+    <AdminLayout>
+      <div className="space-y-6">
+        <div className="flex flex-wrap justify-between items-center gap-4">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Inventory Management</h1>
+          <span className="text-sm text-slate-500 dark:text-slate-400">Total found items: {totalCount}</span>
+        </div>
 
       <Card title="Filters">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -131,14 +133,14 @@ export default function InventoryManagement() {
             }}
           />
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Status</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Status</label>
             <select
               value={statusFilter}
               onChange={(e) => {
                 setPage(1)
                 setStatusFilter(e.target.value)
               }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm bg-white"
+              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-900/70 text-slate-900 dark:text-slate-100"
             >
               {INVENTORY_STATUS_OPTIONS.map((opt) => (
                 <option key={opt || 'ALL'} value={opt}>
@@ -155,11 +157,11 @@ export default function InventoryManagement() {
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">New Status</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">New Status</label>
                 <select
                   value={targetStatus}
                   onChange={(e) => setTargetStatus(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm bg-white"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-900/70 text-slate-900 dark:text-slate-100"
                 >
                   {TRANSITION_TARGETS.map((s) => (
                     <option key={s} value={s}>{s}</option>
@@ -174,7 +176,7 @@ export default function InventoryManagement() {
               />
             </div>
 
-            {targetStatus === 'TRANSFERRED' && (
+            {targetStatus === 'transferred' && (
               <Input
                 label="Transfer Destination"
                 placeholder="e.g. Campus Police HQ"
@@ -229,6 +231,7 @@ export default function InventoryManagement() {
           </>
         )}
       </Card>
-    </div>
+      </div>
+    </AdminLayout>
   )
 }

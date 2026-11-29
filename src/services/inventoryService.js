@@ -15,13 +15,13 @@ import {
  * Supported inventory lifecycle statuses for found items.
  */
 export const INVENTORY_STATUSES = Object.freeze({
-  REPORTED: 'REPORTED',
-  IN_STOCK: 'IN_STOCK',
-  IN_CUSTODY: 'IN_CUSTODY',
-  CLAIMED: 'CLAIMED',
-  RETURNED: 'RETURNED',
-  TRANSFERRED: 'TRANSFERRED',
-  DISPOSED: 'DISPOSED',
+  REPORTED: 'reported',
+  IN_STOCK: 'in_stock',
+  IN_CUSTODY: 'in_custody',
+  CLAIMED: 'claimed',
+  RETURNED: 'returned',
+  TRANSFERRED: 'transferred',
+  DISPOSED: 'disposed',
 })
 
 const TERMINAL_STATUSES = new Set([
@@ -32,7 +32,7 @@ const TERMINAL_STATUSES = new Set([
 
 const ALLOWED_INVENTORY_SORT_FIELDS = new Set([
   'created_at',
-  'date_reported',
+  'date_lost_or_found',
   'shelf_location',
   'title',
   'category',
@@ -183,7 +183,7 @@ export async function updateCustodyLocation({
     const itemCheck = validateUuid(itemId, 'itemId')
     if (!itemCheck.valid) return errorResponse(itemCheck.error, itemCheck.error, ERROR_CODES.VALIDATION_ERROR)
 
-    const authCheck = await verifyUserRole(actorId, ['CUSTODIAN', 'ADMIN'])
+    const authCheck = await verifyUserRole(actorId, ['custodian', 'admin'])
     if (!authCheck.authorized) return errorResponse(authCheck.error, authCheck.error, ERROR_CODES.UNAUTHORIZED)
 
     const updates = {}
@@ -315,7 +315,7 @@ export async function updateInventoryStatus({
     })
     if (!destCheck.valid) return errorResponse(destCheck.error, destCheck.error, ERROR_CODES.VALIDATION_ERROR)
 
-    const authCheck = await verifyUserRole(actorId, ['CUSTODIAN', 'ADMIN'])
+    const authCheck = await verifyUserRole(actorId, ['custodian', 'admin'])
     if (!authCheck.authorized) return errorResponse(authCheck.error, authCheck.error, ERROR_CODES.UNAUTHORIZED)
 
     if (
@@ -444,15 +444,15 @@ export async function getExpectedInStockItems(filters = {}) {
         tag_number,
         shelf_location,
         custodian_id,
-        reporter_id,
-        date_reported,
+        created_by,
+        date_lost_or_found,
         created_at,
         custodian:profiles!custodian_id (id, full_name, email),
-        reporter:profiles!reporter_id (id, full_name, email)
+        reporter:profiles!created_by (id, full_name, email)
       `,
         { count: 'exact' }
       )
-      .eq('type', 'FOUND')
+      .eq('type', 'found')
       .in('status', targetStatuses)
       .order(resolvedSortBy, { ascending })
       .range(pagination.from, pagination.to)
@@ -509,7 +509,7 @@ export async function reconcileInventory({
   remarks = '',
 }) {
   try {
-    const authCheck = await verifyUserRole(actorId, ['CUSTODIAN', 'ADMIN'])
+    const authCheck = await verifyUserRole(actorId, ['custodian', 'admin'])
     if (!authCheck.authorized) return errorResponse(authCheck.error, authCheck.error, ERROR_CODES.UNAUTHORIZED)
 
     const remarksCheck = validateStringLength(remarks, { fieldName: 'remarks', max: 1000 })
@@ -679,13 +679,13 @@ export async function listInventory(filters = {}) {
       .select(
         `
         id, type, category, title, description, color, brand, location,
-        status, tag_number, shelf_location, custodian_id, reporter_id, date_reported, created_at,
+        status, tag_number, shelf_location, custodian_id, created_by, date_lost_or_found, created_at,
         custodian:profiles!custodian_id (id, full_name, email),
-        reporter:profiles!reporter_id (id, full_name, email)
+        reporter:profiles!created_by (id, full_name, email)
       `,
         { count: 'exact' }
       )
-      .eq('type', 'FOUND')
+      .eq('type', 'found')
       .order('created_at', { ascending: false })
       .range(pagination.from, pagination.to)
 
@@ -727,18 +727,18 @@ export async function listInventory(filters = {}) {
  */
 export async function getDashboardSummary({ actorId }) {
   try {
-    const authCheck = await verifyUserRole(actorId, ['ADMIN', 'CUSTODIAN'])
+    const authCheck = await verifyUserRole(actorId, ['admin', 'custodian'])
     if (!authCheck.authorized) return errorResponse(authCheck.error, authCheck.error, ERROR_CODES.UNAUTHORIZED)
 
     const [foundRes, pendingRes, approvedRes, completedRes, rejectedRes, auditRes] = await Promise.all([
-      supabaseAdmin.from('items').select('id', { count: 'exact', head: true }).eq('type', 'FOUND'),
-      supabaseAdmin.from('claims').select('id', { count: 'exact', head: true }).eq('status', 'PENDING'),
-      supabaseAdmin.from('claims').select('id', { count: 'exact', head: true }).eq('status', 'APPROVED'),
-      supabaseAdmin.from('claims').select('id', { count: 'exact', head: true }).eq('status', 'COMPLETED'),
-      supabaseAdmin.from('claims').select('id', { count: 'exact', head: true }).eq('status', 'REJECTED'),
+      supabaseAdmin.from('items').select('id', { count: 'exact', head: true }).eq('type', 'found'),
+      supabaseAdmin.from('claims').select('id', { count: 'exact', head: true }).eq('claim_status', 'pending'),
+      supabaseAdmin.from('claims').select('id', { count: 'exact', head: true }).eq('claim_status', 'approved'),
+      supabaseAdmin.from('claims').select('id', { count: 'exact', head: true }).eq('claim_status', 'completed'),
+      supabaseAdmin.from('claims').select('id', { count: 'exact', head: true }).eq('claim_status', 'rejected'),
       supabaseAdmin
         .from('audit_logs')
-        .select('id, action_type, user_id, item_id, claim_id, actor_type, actor_label, created_at, previous_state, new_state')
+        .select('id, actor_id, action, entity_type, entity_id, details, created_at')
         .order('created_at', { ascending: false })
         .limit(10),
     ])

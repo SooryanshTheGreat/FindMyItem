@@ -238,7 +238,9 @@ export async function verifyUserRole(userId, allowedRoles) {
     return { authorized: false, error: 'User profile not found or unauthorized.' }
   }
 
-  if (!allowedRoles.includes(profile.role)) {
+  const normalizedAllowed = allowedRoles.map((r) => String(r).toLowerCase())
+  const normalizedRole = String(profile.role || '').toLowerCase()
+  if (!normalizedAllowed.includes(normalizedRole)) {
     return {
       authorized: false,
       error: `Unauthorized: requires one of [${allowedRoles.join(', ')}].`,

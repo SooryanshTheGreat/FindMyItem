@@ -199,14 +199,14 @@ export function ReportItemForm({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <label className="block text-sm font-medium text-slate-700">
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
               Category *
             </label>
             <select
               value={form.category}
               onChange={updateField('category')}
               disabled={submitting}
-              className="block w-full rounded-md border-2 border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-slate-100"
+              className="block w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/70 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-slate-100 dark:disabled:bg-slate-800"
             >
               {ITEM_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
@@ -254,7 +254,7 @@ export function ReportItemForm({
         />
 
         <div className="space-y-1.5">
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
             Description
           </label>
           <textarea
@@ -263,7 +263,7 @@ export function ReportItemForm({
             onChange={updateField('description')}
             disabled={submitting}
             placeholder="Distinguishing marks, stickers, case colour, scratches..."
-            className="block w-full rounded-md border-2 border-slate-300 bg-white px-3 py-2 text-sm shadow-sm placeholder-slate-400 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-slate-100"
+            className="block w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/70 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 shadow-sm placeholder-slate-400 dark:placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-slate-100 dark:disabled:bg-slate-800"
           />
         </div>
 
@@ -278,12 +278,12 @@ export function ReportItemForm({
         )}
 
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
             Item Photo (Optional)
           </label>
 
           {previewUrl ? (
-            <div className="relative inline-block overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+            <div className="relative inline-block overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
               <img
                 src={previewUrl}
                 alt="Selected item preview"
@@ -298,14 +298,14 @@ export function ReportItemForm({
               >
                 <X className="h-3.5 w-3.5" />
               </button>
-              <div className="flex items-center gap-1.5 border-t border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600">
+              <div className="flex items-center gap-1.5 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-[#151E30] px-2.5 py-1 text-xs text-slate-600 dark:text-slate-300">
                 <ImageIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <span className="truncate max-w-[10rem]">{imageFile?.name}</span>
               </div>
             </div>
           ) : (
             <label
-              className={`flex cursor-pointer items-center gap-2 rounded-md border-2 border-dashed border-slate-300 p-3 text-sm text-slate-600 transition-colors hover:bg-slate-50 ${
+              className={`flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-700 p-3 text-sm text-slate-600 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50 ${
                 submitting ? 'pointer-events-none opacity-60' : ''
               }`}
             >

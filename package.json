@@ -14,7 +14,7 @@
     "test:integration": "vitest run tests/integration",
     "test:e2e": "vitest run tests/e2e",
     "db:schema": "node --env-file=.env.local scripts/db-run.mjs supabase/schema.sql",
-    "db:migrate": "node --env-file=.env.local scripts/db-run.mjs supabase/migrations/20261128234500_member3_hardening.sql",
+    "db:migrate": "node --env-file=.env.local scripts/db-run.mjs supabase/migrations/20261129090000_member3_enum_values.sql && node --env-file=.env.local scripts/db-run.mjs supabase/migrations/20261129090500_member3_canonical_alignment.sql",
     "db:test": "node --env-file=.env.local scripts/db-run.mjs supabase/tests/member3_rpc_tests.sql",
     "db:reset:dev": "node --env-file=.env.local scripts/db-reset-dev.mjs",
     "seed:demo": "node --env-file=.env.local scripts/seed-demo.mjs",

@@ -158,9 +158,9 @@ export function ItemMatchesPage() {
   if (authLoading || loading) {
     return (
       <div className="mx-auto max-w-4xl space-y-4 px-4 py-8">
-        <Card className="h-24 animate-pulse bg-slate-100" />
-        <Card className="h-32 animate-pulse bg-slate-100" />
-        <Card className="h-32 animate-pulse bg-slate-100" />
+        <Card className="h-24 animate-pulse bg-slate-100 dark:bg-slate-800/60" />
+        <Card className="h-32 animate-pulse bg-slate-100 dark:bg-slate-800/60" />
+        <Card className="h-32 animate-pulse bg-slate-100 dark:bg-slate-800/60" />
       </div>
     )
   }
@@ -169,9 +169,9 @@ export function ItemMatchesPage() {
     return (
       <div className="mx-auto max-w-2xl px-4 py-12">
         <Card className="p-8 text-center">
-          <PackageX className="mx-auto mb-3 h-10 w-10 text-slate-400" />
-          <h2 className="text-xl font-semibold text-slate-900">Item not found</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <PackageX className="mx-auto mb-3 h-10 w-10 text-slate-400 dark:text-slate-500" />
+          <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Item not found</h2>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Could not locate item "{itemId}".
           </p>
           <div className="mt-6 flex justify-center">
@@ -187,10 +187,10 @@ export function ItemMatchesPage() {
   if (unauthorized) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-12">
-        <Card className="border-amber-200 bg-amber-50 p-8 text-center">
-          <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-amber-600" />
-          <h2 className="text-xl font-semibold text-amber-950">Access Denied</h2>
-          <p className="mt-1 text-sm text-amber-800">
+        <Card className="border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-8 text-center">
+          <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-amber-600 dark:text-amber-400" />
+          <h2 className="text-xl font-semibold text-amber-950 dark:text-amber-200">Access Denied</h2>
+          <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
             Only the item reporter, Custodians, or Administrators can view suggested matches for this report.
           </p>
           <div className="mt-6 flex justify-center gap-3">
@@ -209,9 +209,9 @@ export function ItemMatchesPage() {
   if (errorMessage && !item) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-12">
-        <Card className="border-red-200 bg-red-50 p-8 text-center">
-          <AlertCircle className="mx-auto mb-3 h-8 w-8 text-red-600" />
-          <p className="text-sm font-medium text-red-800">{errorMessage}</p>
+        <Card className="border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-8 text-center">
+          <AlertCircle className="mx-auto mb-3 h-8 w-8 text-red-600 dark:text-red-400" />
+          <p className="text-sm font-medium text-red-800 dark:text-red-200">{errorMessage}</p>
           <div className="mt-4 flex justify-center">
             <Button variant="outline" onClick={() => loadItemAndMatches(false)}>
               Retry
@@ -246,10 +246,10 @@ export function ItemMatchesPage() {
         <Card className="p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="text-xs font-semibold uppercase tracking-wide text-primary-600">
+              <span className="text-xs font-semibold uppercase tracking-wide text-primary-600 dark:text-primary-400">
                 Matches for {item.type} · {item.category}
               </span>
-              <h1 className="text-xl font-bold text-slate-900">{item.title}</h1>
+              <h1 className="text-xl font-bold text-slate-900 dark:text-white">{item.title}</h1>
             </div>
             <StatusBadge status={(item.status || 'reported').toLowerCase()} />
           </div>

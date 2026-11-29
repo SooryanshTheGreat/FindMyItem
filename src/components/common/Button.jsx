@@ -14,11 +14,11 @@ export const Button = ({
   asButton = 'button'
 }) => {
   const variantStyles = {
-    primary: 'bg-primary-600 text-white hover:bg-primary-700',
-    secondary: 'bg-slate-200 text-slate-900 hover:bg-slate-300',
-    danger: 'bg-red-500 text-white hover:bg-red-600',
-    outline: 'border-2 border-primary-600 text-primary-600 hover:bg-primary-50',
-    ghost: 'text-primary-600 hover:bg-primary-50'
+    primary: 'bg-primary-600 text-white hover:bg-primary-700 shadow-sm',
+    secondary: 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-100 hover:bg-slate-300 dark:hover:bg-slate-700',
+    danger: 'bg-red-500 text-white hover:bg-red-600 shadow-sm',
+    outline: 'border border-primary-600 dark:border-primary-400 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40',
+    ghost: 'text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40'
   }
 
   const sizeStyles = {

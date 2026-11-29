@@ -257,7 +257,7 @@ export async function verifyHandoverOtp({
       return errorResponse(remarksCheck.error, remarksCheck.error, ERROR_CODES.VALIDATION_ERROR)
     }
 
-    const authCheck = await verifyUserRole(custodianId, ['CUSTODIAN', 'ADMIN'])
+    const authCheck = await verifyUserRole(custodianId, ['custodian', 'admin'])
     if (!authCheck.authorized) {
       return errorResponse(authCheck.error, authCheck.error, ERROR_CODES.UNAUTHORIZED)
     }
@@ -273,7 +273,8 @@ export async function verifyHandoverOtp({
       .from('handovers')
       .select('hash_version')
       .eq('claim_id', claimCheck.value)
-      .eq('status', 'ACTIVE')
+      .eq('handover_status', 'pending')
+      .eq('used', false)
       .maybeSingle()
 
     const hashVersion = Number(activeMeta?.hash_version) || getCurrentOtpHashVersion()

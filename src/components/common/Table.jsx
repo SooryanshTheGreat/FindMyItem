@@ -12,13 +12,13 @@ export const Table = ({
   compact = false
 }) => {
   const tableClass = cn(
-    'min-w-full divide-y divide-slate-200 rounded-md overflow-hidden',
+    'min-w-full divide-y divide-slate-200 dark:divide-slate-800 rounded-lg overflow-hidden',
     className
   )
 
   const theadClass = cn(
-    'bg-slate-50',
-    striped && 'divide-y',
+    'bg-slate-50 dark:bg-slate-900/60',
+    striped && 'divide-y dark:divide-slate-800',
   )
 
   const tbodyClass = cn(
@@ -32,22 +32,23 @@ export const Table = ({
           <tr>
             {headers.map((header, i) => (
               <th key={i} className={cn(
-                'px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase',
-                striped && 'border-b border-slate-200'
+                'px-6 py-3 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider',
+                striped && 'border-b border-slate-200 dark:border-slate-800'
               )}>
                 {header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
           {rows.map((row, i) => (
             <tr key={i} className={cn(
-              striped && i % 2 === 0 && 'bg-slate-50',
+              'transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40',
+              striped && i % 2 === 0 && 'bg-slate-50/50 dark:bg-slate-900/25',
               tbodyClass
             )}>
               {headers.map((header, j) => (
-                <td key={j} className="px-6 py-3 text-sm text-slate-700">
+                <td key={j} className="px-6 py-3 text-sm text-slate-700 dark:text-slate-300">
                   {row[header]}
                 </td>
               ))}

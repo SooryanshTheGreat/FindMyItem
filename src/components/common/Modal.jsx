@@ -21,29 +21,29 @@ export const Modal = ({
   }
 
   return (
-    <div className={cn('fixed inset-0 z-50', sizeClasses[size])}>
+    <div className="fixed inset-0 z-50 overflow-y-auto">
       <div
         className={cn(
-          'flex min-h-full items-center justify-center bg-black/50 backdrop-blur-sm',
+          'flex min-h-full items-center justify-center bg-black/50 p-4 backdrop-blur-sm',
           className
         )}
       >
         <div
           className={cn(
-            'bg-white rounded-lg shadow-xl overflow-hidden transform transition-all duration-300',
+            'w-full bg-white dark:bg-[#151E30] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden transform transition-all duration-300',
             sizeClasses[size],
             'max-h-[90vh]'
           )}
         >
           {/* Header */}
           {title && (
-            <div className="border-b border-slate-200 px-6 py-3">
-              <h3 className="text-lg font-medium text-slate-900">
+            <div className="flex items-center border-b border-slate-200 dark:border-slate-800 px-6 py-3">
+              <h3 className="text-lg font-medium text-slate-900 dark:text-white">
                 {title}
               </h3>
               <button
                 onClick={onClose}
-                className="ml-auto text-slate-400 hover:text-slate-500"
+                className="ml-auto text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                 aria-label="Close modal"
               >
                 ×
@@ -52,13 +52,13 @@ export const Modal = ({
           )}
 
           {/* Body */}
-          <div className="p-6">{children}</div>
+          <div className="p-6 text-slate-700 dark:text-slate-200">{children}</div>
 
           {/* Footer */}
-          <div className="border-t border-slate-200 px-6 py-3">
+          <div className="border-t border-slate-200 dark:border-slate-800 px-6 py-3">
             <button
               onClick={onClose}
-              className="w-full inline-flex justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              className="w-full inline-flex justify-center rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               Cancel
             </button>

@@ -18,6 +18,13 @@ import { normalizeRole } from '../utils/dbContract.js'
  * is returned, so the screen tells the user to confirm their address instead
  * of silently doing nothing.
  */
+function getDashboardRouteForRole(roleValue) {
+  const normalized = normalizeRole(roleValue)
+  if (normalized === 'ADMIN') return '/admin'
+  if (normalized === 'CUSTODIAN') return '/custodian/handover'
+  return '/member'
+}
+
 export default function LoginPage({ initialMode = 'signin' }) {
   const { user, role, signIn, signUp, signOut } = useAuth()
   const navigate = useNavigate()
@@ -42,7 +49,7 @@ export default function LoginPage({ initialMode = 'signin' }) {
         const result = await signUp(email.trim(), password, fullName.trim())
         if (result?.session) {
           toast.success('Account created')
-          navigate('/matches')
+          navigate(getDashboardRouteForRole(result?.role || 'member'), { replace: true })
         } else {
           setNotice(
             'Account created. Check your email for a confirmation link, then sign in.'
@@ -50,9 +57,9 @@ export default function LoginPage({ initialMode = 'signin' }) {
           setMode('signin')
         }
       } else {
-        await signIn(email.trim(), password)
+        const result = await signIn(email.trim(), password)
         toast.success('Signed in')
-        navigate('/matches')
+        navigate(getDashboardRouteForRole(result?.role || role), { replace: true })
       }
     } catch (err) {
       toast.error(err?.message || (isSignUp ? 'Sign up failed' : 'Sign in failed'))
@@ -65,22 +72,27 @@ export default function LoginPage({ initialMode = 'signin' }) {
     return (
       <div className="max-w-md mx-auto p-6">
         <Card title="Signed In">
-          <p className="text-sm text-slate-600 mb-1">Active account: {user.email}</p>
-          <p className="text-sm text-slate-600 mb-4">
-            Role: <span className="font-semibold text-slate-900">{role || 'MEMBER'}</span>
-          </p>
+          <div className="flex items-center gap-3 mb-4">
+            <img
+              src="/logo.jpg"
+              alt="Find MY Item logo"
+              className="h-10 w-10 rounded-xl object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700"
+            />
+            <div>
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                Active account: {user.email}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Role: <span className="font-semibold text-slate-900 dark:text-white uppercase">{role || 'member'}</span>
+              </p>
+            </div>
+          </div>
           <div className="flex flex-wrap gap-3">
             <Link
-              to={
-                normalizeRole(role) === 'ADMIN'
-                  ? '/admin'
-                  : normalizeRole(role) === 'CUSTODIAN'
-                    ? '/custodian/handover'
-                    : '/matches'
-              }
-              className="px-4 py-2 rounded-md bg-primary-600 text-white text-sm font-medium hover:bg-primary-700"
+              to={getDashboardRouteForRole(role)}
+              className="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-medium hover:bg-primary-700"
             >
-              Continue →
+              Go to Dashboard →
             </Link>
             <Button
               variant="danger"
@@ -99,7 +111,22 @@ export default function LoginPage({ initialMode = 'signin' }) {
 
   return (
     <div className="max-w-md mx-auto p-6">
-      <Card title={isSignUp ? 'Create Account (Find My Item)' : 'Sign In (Find My Item)'}>
+      <Card>
+        <div className="flex items-center gap-3 mb-5">
+          <img
+            src="/logo.jpg"
+            alt="Find MY Item logo"
+            className="h-10 w-10 rounded-xl object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700"
+          />
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+              {isSignUp ? 'Create Account (Find MY Item)' : 'Sign In (Find MY Item)'}
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Lost something? Let&apos;s bring it back.
+            </p>
+          </div>
+        </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           {isSignUp && (
             <Input
@@ -143,18 +170,18 @@ export default function LoginPage({ initialMode = 'signin' }) {
         </form>
 
         {notice && (
-          <p className="mt-4 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md p-3">
+          <p className="mt-4 text-sm text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-md p-3">
             {notice}
           </p>
         )}
 
-        <div className="mt-4 text-sm text-slate-600">
+        <div className="mt-4 text-sm text-slate-600 dark:text-slate-300">
           {isSignUp ? (
             <>
               Already have an account?{' '}
               <button
                 type="button"
-                className="text-primary-600 hover:underline font-medium"
+                className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
                 onClick={() => {
                   setMode('signin')
                   setNotice(null)

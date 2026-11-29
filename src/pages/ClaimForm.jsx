@@ -62,12 +62,12 @@ export default function ClaimForm() {
   return (
     <div className="max-w-2xl mx-auto p-6">
       <Card title={`Submit Ownership Claim`}>
-        <p className="text-xs text-slate-500 mb-4">Item ID: {itemId}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">Item ID: {itemId}</p>
         {loading ? (
-          <p className="text-sm text-slate-500">Loading verification questions...</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Loading verification questions...</p>
         ) : error && questions.length === 0 ? (
           <div className="space-y-4">
-            <p className="text-sm text-red-600">{error}</p>
+            <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
             <Button variant="secondary" onClick={() => navigate('/matches')}>
               ← Back to Matches
             </Button>
@@ -90,7 +90,7 @@ export default function ClaimForm() {
               onChange={(e) => setProofUrl(e.target.value)}
               placeholder="https://..."
             />
-            {error && <p className="text-sm text-red-600">{error}</p>}
+            {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
             <div className="flex gap-3">
               <button
                 type="submit"

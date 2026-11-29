@@ -46,9 +46,9 @@ export function SuggestedMatchesList({
 
   if (error) {
     return (
-      <Card className="border-red-200 bg-red-50 p-6 text-center">
-        <AlertCircle className="mx-auto mb-2 h-6 w-6 text-red-600" />
-        <p className="text-sm font-medium text-red-800">{error}</p>
+      <Card className="border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-6 text-center">
+        <AlertCircle className="mx-auto mb-2 h-6 w-6 text-red-600 dark:text-red-400" />
+        <p className="text-sm font-medium text-red-800 dark:text-red-200">{error}</p>
       </Card>
     )
   }
@@ -57,7 +57,7 @@ export function SuggestedMatchesList({
     return (
       <div className="space-y-3">
         {Array.from({ length: 3 }).map((_, idx) => (
-          <Card key={idx} className="h-28 animate-pulse bg-slate-100 p-4" />
+          <Card key={idx} className="h-28 animate-pulse bg-slate-100 dark:bg-slate-800/60 p-4" />
         ))}
       </div>
     )
@@ -66,9 +66,9 @@ export function SuggestedMatchesList({
   if (!matches.length) {
     return (
       <Card className="p-6 text-center">
-        <Sparkles className="mx-auto mb-2 h-7 w-7 text-slate-400" />
-        <h3 className="text-base font-medium text-slate-900">No suggested matches yet</h3>
-        <p className="mt-1 text-sm text-slate-500">
+        <Sparkles className="mx-auto mb-2 h-7 w-7 text-slate-400 dark:text-slate-500" />
+        <h3 className="text-base font-medium text-slate-900 dark:text-white">No suggested matches yet</h3>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
           No active opposite-type items currently meet the match threshold.
         </p>
       </Card>
@@ -137,20 +137,22 @@ export function SuggestedMatchesList({
         const canClaim = isClaimableStatus(claimStatus)
         const confidenceClass =
           roundedScore >= 75
-            ? 'bg-green-100 text-green-800'
+            ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'
             : roundedScore >= 55
-              ? 'bg-primary-100 text-primary-800'
-              : 'bg-yellow-100 text-yellow-800'
+              ? 'bg-primary-100 text-primary-800 dark:bg-primary-900/50 dark:text-primary-300'
+              : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300'
+
+        const candidateImg = candidate[ITEM_COLUMNS.IMAGE_URL] || candidate.image_url
 
         return (
           <Card key={candidate.id} className="p-4">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div className="flex gap-3">
-                {candidate.image_url && (
+                {candidateImg && (
                   <img
-                    src={candidate.image_url}
+                    src={candidateImg}
                     alt={candidate.title}
-                    className="h-20 w-20 shrink-0 rounded-md object-cover bg-slate-100"
+                    className="h-20 w-20 shrink-0 rounded-md object-cover bg-slate-100 dark:bg-slate-800"
                   />
                 )}
                 <div className="space-y-1.5">
@@ -161,7 +163,7 @@ export function SuggestedMatchesList({
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       {roundedScore}% Confidence
                     </span>
-                    <span className="text-xs font-medium text-slate-500">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                       {candidate.type} · {candidate.category}
                     </span>
                     {candidate.status && (
@@ -169,9 +171,9 @@ export function SuggestedMatchesList({
                     )}
                   </div>
 
-                  <h4 className="font-semibold text-slate-900">{candidate.title}</h4>
+                  <h4 className="font-semibold text-slate-900 dark:text-white">{candidate.title}</h4>
 
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {[candidate.brand, candidate[ITEM_COLUMNS.COLOR], candidate.location, formatDate(candidate[ITEM_COLUMNS.DATE_REPORTED])]
                       .filter(Boolean)
                       .join(' · ')}
@@ -182,7 +184,7 @@ export function SuggestedMatchesList({
                       {Object.entries(entry.breakdown).map(([key, detail]) => (
                         <span
                           key={key}
-                          className="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
+                          className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] text-slate-700 dark:text-slate-300"
                         >
                           {ATTRIBUTE_LABELS[key] || key}: {detail.weightedScore}/{detail.weight}
                         </span>

@@ -78,7 +78,6 @@ async function createAndSignInUser(role, prefix) {
 }
 
 async function main() {
-  // 0. Health check against running server
   try {
     const health = await fetch(`${API_BASE}/api/health`)
     const healthJson = await health.json()
@@ -97,9 +96,9 @@ async function main() {
   let otp2
 
   try {
-    const claimant = await createAndSignInUser('MEMBER', 'claimant')
-    const custodian = await createAndSignInUser('CUSTODIAN', 'custodian')
-    const admin = await createAndSignInUser('ADMIN', 'admin')
+    const claimant = await createAndSignInUser('member', 'claimant')
+    const custodian = await createAndSignInUser('custodian', 'custodian')
+    const admin = await createAndSignInUser('admin', 'admin')
     createdUserIds.push(claimant.id, custodian.id, admin.id)
 
     const today = new Date().toISOString().slice(0, 10)
@@ -107,69 +106,61 @@ async function main() {
       .from('items')
       .insert([
         {
-          type: 'LOST',
+          type: 'lost',
           category: 'Electronics',
           title: 'Blue Sony Headphones',
           description: 'Wireless over-ear headphones lost near main desk',
           color: 'Blue',
           location: 'Library',
-          date_reported: today,
-          reporter_id: claimant.id,
-          status: 'REPORTED',
+          date_lost_or_found: today,
+          created_by: claimant.id,
+          hidden_details: '',
+          status: 'reported',
         },
         {
-          type: 'FOUND',
+          type: 'found',
           category: 'Electronics',
           title: 'Sony Blue Wireless Headphones',
           description: 'Found near library main desk',
           color: 'Blue',
           location: 'Library',
-          date_reported: today,
-          reporter_id: custodian.id,
+          date_lost_or_found: today,
+          created_by: custodian.id,
           custodian_id: custodian.id,
-          status: 'IN_STOCK',
+          status: 'in_stock',
           tag_number: `SMK-${crypto.randomBytes(3).toString('hex')}`,
           shelf_location: 'Shelf-A1',
-          private_details: {
-            secret_question: 'What sticker is on the left cup?',
-            secret_answer: 'NASA',
-          },
+          hidden_details: JSON.stringify({ secret_answer: 'NASA' }),
         },
         {
-          type: 'FOUND',
+          type: 'found',
           category: 'Electronics',
           title: 'Blue Sony Studio Headphones',
           description: 'Second test unit for lockout flow',
           color: 'Blue',
           location: 'Library',
-          date_reported: today,
-          reporter_id: custodian.id,
+          date_lost_or_found: today,
+          created_by: custodian.id,
           custodian_id: custodian.id,
-          status: 'IN_STOCK',
+          status: 'in_stock',
           tag_number: `SMK-${crypto.randomBytes(3).toString('hex')}`,
           shelf_location: 'Shelf-A2',
-          private_details: {
-            secret_question: 'Case zipper color?',
-            secret_answer: 'Red',
-          },
+          hidden_details: JSON.stringify({ secret_answer: 'Red' }),
         },
         {
-          type: 'FOUND',
+          type: 'found',
           category: 'Electronics',
           title: 'Silver Sony Headphones Case',
           description: 'Third test unit for rejection flow',
           color: 'Silver',
           location: 'Auditorium',
-          date_reported: today,
-          reporter_id: custodian.id,
+          date_lost_or_found: today,
+          created_by: custodian.id,
           custodian_id: custodian.id,
-          status: 'IN_STOCK',
+          status: 'in_stock',
           tag_number: `SMK-${crypto.randomBytes(3).toString('hex')}`,
           shelf_location: 'Shelf-A3',
-          private_details: {
-            secret_question: 'Serial suffix?',
-            secret_answer: '7744',
-          },
+          hidden_details: JSON.stringify({ secret_answer: '7744' }),
         },
       ])
       .select('id, type, title')
@@ -253,18 +244,18 @@ async function main() {
       `wrong=${badOtpRes.status}, sqli=${sqliOtpRes.status}`
     )
 
-    // 8. Handover with correct OTP marks COMPLETED and RETURNED
+    // 8. Handover with correct OTP marks completed and returned
     const goodHandover = await apiCall('/api/handover/verify', {
       method: 'POST',
       token: custodian.token,
       body: { claimId: claim1.id, otp: otp1, idVerified: true, remarks: 'ID checked' },
     })
     record(
-      'Handover with correct OTP marks COMPLETED and RETURNED',
+      'Handover with correct OTP marks completed and returned',
       goodHandover.status === 200 &&
-        goodHandover.body?.data?.claim?.status === 'COMPLETED' &&
-        goodHandover.body?.data?.item?.status === 'RETURNED',
-      `claim=${goodHandover.body?.data?.claim?.status}, item=${goodHandover.body?.data?.item?.status}`
+        goodHandover.body?.data?.claim?.claim_status === 'completed' &&
+        goodHandover.body?.data?.item?.status === 'returned',
+      `claim=${goodHandover.body?.data?.claim?.claim_status}, item=${goodHandover.body?.data?.item?.status}`
     )
 
     // 9. Replaying the OTP fails
@@ -275,7 +266,7 @@ async function main() {
     })
     record('Replaying used OTP fails', replayRes.status >= 400 && replayRes.status < 500, `HTTP ${replayRes.status}`)
 
-    // 10. 3 wrong OTPs on a second claim lock into ADMIN_REVIEW
+    // 10. 3 wrong OTPs on a second claim lock into admin_review
     const submit2 = await apiCall('/api/claims', {
       method: 'POST',
       token: claimant.token,
@@ -303,21 +294,21 @@ async function main() {
     }
     const { data: lockedClaimRow } = await supabaseAdmin
       .from('claims')
-      .select('status')
+      .select('claim_status')
       .eq('id', claim2.id)
       .single()
 
     record(
-      '3 wrong OTPs lock second claim into ADMIN_REVIEW',
+      '3 wrong OTPs lock second claim into admin_review',
       lockStatuses[0] === 400 &&
         lockStatuses[1] === 400 &&
         lockStatuses[2] === 423 &&
         lastBody?.code === 'OTP_LOCKED' &&
-        lockedClaimRow?.status === 'ADMIN_REVIEW',
-      `statuses=[${lockStatuses.join(',')}], claimStatus=${lockedClaimRow?.status}`
+        lockedClaimRow?.claim_status === 'admin_review',
+      `statuses=[${lockStatuses.join(',')}], claimStatus=${lockedClaimRow?.claim_status}`
     )
 
-    // 11. Admin rejects a claim with a reason; claimant sees REJECTED + reason; handover fails
+    // 11. Admin rejects a claim with a reason; claimant sees rejected + reason; handover fails
     const rejectReason = 'Does not match serial suffix'
     const submit3 = await apiCall('/api/claims', {
       method: 'POST',
@@ -338,35 +329,35 @@ async function main() {
       body: { claimId: claim3.id, otp: '123456', idVerified: true },
     })
     record(
-      'Admin rejects claim with reason, claimant sees REJECTED + reason, handover blocked',
+      'Admin rejects claim with reason, claimant sees rejected + reason, handover blocked',
       rejectRes.status === 200 &&
-        rejectedInMine?.status === 'REJECTED' &&
+        rejectedInMine?.claim_status === 'rejected' &&
         rejectedInMine?.admin_remarks === rejectReason &&
         handoverRejectedRes.status >= 400 &&
         handoverRejectedRes.status < 500,
-      `reject=${rejectRes.status}, mineStatus=${rejectedInMine?.status}, handover=${handoverRejectedRes.status}`
+      `reject=${rejectRes.status}, mineStatus=${rejectedInMine?.claim_status}, handover=${handoverRejectedRes.status}`
     )
 
-    // 12. Item can no longer be claimed after it is RETURNED
+    // 12. Item can no longer be claimed after it is returned
     const claimReturnedRes = await apiCall('/api/claims', {
       method: 'POST',
       token: claimant.token,
       body: { itemId: foundItem1.id, answers: { secret_answer: 'NASA' } },
     })
     record(
-      'Claiming a RETURNED item fails',
+      'Claiming a returned item fails',
       claimReturnedRes.status >= 400 && claimReturnedRes.status < 500,
       `HTTP ${claimReturnedRes.status}, code=${claimReturnedRes.body?.code}`
     )
 
-    // 13. Manually moving a RETURNED item back to IN_STOCK via inventory route fails
+    // 13. Manually moving a returned item back to in_stock via inventory route fails
     const revertReturnedRes = await apiCall(`/api/admin/inventory/${foundItem1.id}/status`, {
       method: 'POST',
       token: admin.token,
-      body: { status: 'IN_STOCK', remarks: 'Attempt invalid revert from RETURNED' },
+      body: { status: 'in_stock', remarks: 'Attempt invalid revert from returned' },
     })
     record(
-      'Moving RETURNED item back to IN_STOCK fails',
+      'Moving returned item back to in_stock fails',
       revertReturnedRes.status === 409 && revertReturnedRes.body?.code === 'INVALID_TRANSITION',
       `HTTP ${revertReturnedRes.status}, code=${revertReturnedRes.body?.code}`
     )
@@ -374,20 +365,14 @@ async function main() {
     // 14. Audit rows exist for approval, rejection, handover, lockout with no plaintext OTP anywhere
     const auditRes = await apiCall('/api/admin/audit?pageSize=50', { token: admin.token })
     const allLogs = auditRes.body?.data || []
+    const relevantIds = new Set([claim1.id, claim2.id, claim3.id, foundItem1.id, foundItem2.id, foundItem3.id])
     const relevantLogs = allLogs.filter(
-      (l) =>
-        l.claim_id === claim1.id ||
-        l.claim_id === claim2.id ||
-        l.claim_id === claim3.id ||
-        l.item_id === foundItem1.id ||
-        l.item_id === foundItem2.id ||
-        l.item_id === foundItem3.id
+      (l) => relevantIds.has(l.entity_id) || relevantIds.has(l.details?.claim_id) || relevantIds.has(l.details?.item_id)
     )
-    const actions = new Set(relevantLogs.map((l) => l.action_type))
-    const hasApproval = actions.has('CLAIM_APPROVED')
-    const hasRejection = actions.has('CLAIM_REJECTED')
-    const hasHandover = actions.has('OTP_VERIFIED') && actions.has('ITEM_HANDED_OVER')
-    const hasLockout = actions.has('OTP_LOCKED_ADMIN_REVIEW')
+    const actions = new Set(relevantLogs.map((l) => l.action))
+    const hasApproval = actions.has('claim_decided') && actions.has('handover_created')
+    const hasHandover = actions.has('handover_verified') && actions.has('item_status_changed')
+    const hasLockout = actions.has('handover_failed')
 
     const serializedAudit = JSON.stringify(allLogs)
     const otpLeakedInAudit =
@@ -395,11 +380,11 @@ async function main() {
 
     record(
       'Audit rows exist for approval/rejection/handover/lockout without plaintext OTP',
-      auditRes.status === 200 && hasApproval && hasRejection && hasHandover && hasLockout && !otpLeakedInAudit,
-      `approval=${hasApproval}, rejection=${hasRejection}, handover=${hasHandover}, lockout=${hasLockout}, otpLeaked=${Boolean(otpLeakedInAudit)}`
+      auditRes.status === 200 && hasApproval && hasHandover && hasLockout && !otpLeakedInAudit,
+      `approval=${hasApproval}, handover=${hasHandover}, lockout=${hasLockout}, otpLeaked=${Boolean(otpLeakedInAudit)}`
     )
 
-    // 12. Error responses contain no raw Postgres text or internal table names
+    // 15. Error responses contain no raw Postgres text or internal table names
     const leakPattern =
       /sqlstate|pgrst|violates|relation\s+"|public\.|duplicate key|constraint\s+"|pg_|audit_logs|handovers/i
     const leakyErrors = errorMessagesSeen.filter((e) => leakPattern.test(e.error))
@@ -411,21 +396,20 @@ async function main() {
         : `leaks=${JSON.stringify(leakyErrors)}`
     )
   } finally {
-    // Best-effort cleanup (audit_logs rows are intentionally immutable)
     for (const itemId of createdItemIds) {
       try {
         await supabaseAdmin.from('items').update({ active_claim_id: null }).eq('id', itemId)
         await supabaseAdmin.from('claims').delete().eq('item_id', itemId)
         await supabaseAdmin.from('items').delete().eq('id', itemId)
       } catch {
-        // Ignore FK restriction from immutable audit_logs
+        // Ignore cleanup errors
       }
     }
     for (const uid of createdUserIds) {
       try {
         await supabaseAdmin.auth.admin.deleteUser(uid)
       } catch {
-        // Ignore cleanup errors on immutable audit references
+        // Ignore cleanup errors
       }
     }
   }

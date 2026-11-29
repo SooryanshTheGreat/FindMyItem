@@ -14,27 +14,23 @@ import {
  * Canonical audit event action types across claims, handovers, and inventory.
  */
 export const AUDIT_ACTIONS = Object.freeze({
-  CLAIM_SUBMITTED: 'CLAIM_SUBMITTED',
-  CLAIM_APPROVED: 'CLAIM_APPROVED',
-  CLAIM_REJECTED: 'CLAIM_REJECTED',
-  CLAIM_COMPLETED: 'CLAIM_COMPLETED',
-  CLAIM_FLAGGED_ADMIN_REVIEW: 'CLAIM_FLAGGED_ADMIN_REVIEW',
-  CLAIM_STATUS_UPDATED: 'CLAIM_STATUS_UPDATED',
-  OTP_GENERATED: 'OTP_GENERATED',
-  OTP_VERIFIED: 'OTP_VERIFIED',
-  OTP_VERIFICATION_FAILED: 'OTP_VERIFICATION_FAILED',
-  OTP_LOCKED_ADMIN_REVIEW: 'OTP_LOCKED_ADMIN_REVIEW',
-  OTP_EXPIRED: 'OTP_EXPIRED',
-  ITEM_HANDED_OVER: 'ITEM_HANDED_OVER',
-  INVENTORY_CUSTODY_UPDATED: 'INVENTORY_CUSTODY_UPDATED',
-  INVENTORY_STATUS_UPDATED: 'INVENTORY_STATUS_UPDATED',
-  INVENTORY_AUDITED: 'INVENTORY_AUDITED',
+  CLAIM_SUBMITTED: 'claim_submitted',
+  CLAIM_DECIDED: 'claim_decided',
+  CLAIM_EXPIRED: 'claim_expired',
+  HANDOVER_CREATED: 'handover_created',
+  HANDOVER_VERIFIED: 'handover_verified',
+  HANDOVER_FAILED: 'handover_failed',
+  HANDOVER_VOIDED: 'handover_voided',
+  ITEM_STATUS_CHANGED: 'item_status_changed',
+  ITEM_RECEIVED_IN_CUSTODY: 'item_received_in_custody',
+  ITEM_UPDATED: 'item_updated',
+  ROLE_CHANGED: 'role_changed',
 })
 
 /**
  * Allowed sort columns for audit log queries.
  */
-const ALLOWED_AUDIT_SORT_FIELDS = new Set(['created_at', 'action_type'])
+const ALLOWED_AUDIT_SORT_FIELDS = new Set(['created_at', 'action'])
 
 /**
  * Records an immutable audit log entry in `audit_logs` using the server-side admin client.
@@ -55,8 +51,11 @@ export async function createAuditLog({
   userId = null,
   itemId = null,
   claimId = null,
+  entityType = null,
+  entityId = null,
   previousState = null,
   newState = null,
+  details = null,
   actorType = 'USER',
   actorLabel = null,
 }) {
@@ -97,15 +96,24 @@ export async function createAuditLog({
       }
     }
 
-    const payload = {
-      action_type: actionCheck.value,
-      user_id: userId,
-      item_id: itemId,
-      claim_id: claimId,
-      previous_state: previousState,
-      new_state: newState,
+    const resolvedEntityType = entityType || (claimId ? 'claim' : itemId ? 'item' : 'system')
+    const resolvedEntityId = entityId || claimId || itemId || null
+    const resolvedDetails = {
+      ...(details && typeof details === 'object' ? details : {}),
+      ...(itemId ? { item_id: itemId } : {}),
+      ...(claimId ? { claim_id: claimId } : {}),
+      ...(previousState !== null ? { previous_state: previousState } : {}),
+      ...(newState !== null ? { new_state: newState } : {}),
+      ...(actorLabel ? { actor_label: actorLabel } : {}),
       actor_type: actorTypeCheck.value,
-      actor_label: actorLabel,
+    }
+
+    const payload = {
+      actor_id: userId,
+      action: actionCheck.value,
+      entity_type: resolvedEntityType,
+      entity_id: resolvedEntityId,
+      details: resolvedDetails,
     }
 
     const { data, error } = await supabaseAdmin
@@ -165,7 +173,7 @@ export async function getAuditLogs(filters = {}) {
       sortOrder = 'desc',
     } = filters
 
-    const authCheck = await verifyUserRole(adminId, ['ADMIN'])
+    const authCheck = await verifyUserRole(adminId, ['admin'])
     if (!authCheck.authorized) {
       return errorResponse(authCheck.error, authCheck.error, ERROR_CODES.UNAUTHORIZED)
     }
@@ -195,20 +203,20 @@ export async function getAuditLogs(filters = {}) {
       .from('audit_logs')
       .select(
         `
-        *,
-        actor:profiles!user_id (id, full_name, email, role)
+        id, actor_id, action, entity_type, entity_id, details, created_at,
+        actor:profiles!actor_id (id, full_name, email, role)
       `,
         { count: 'exact' }
       )
       .order(resolvedSortBy, { ascending })
       .range(pagination.from, pagination.to)
 
-    if (itemId) query = query.eq('item_id', itemId)
-    if (userId) query = query.eq('user_id', userId)
-    if (claimId) query = query.eq('claim_id', claimId)
-    if (actionType) query = query.eq('action_type', actionType)
+    if (itemId) query = query.eq('entity_id', itemId)
+    if (userId) query = query.eq('actor_id', userId)
+    if (claimId) query = query.eq('entity_id', claimId)
+    if (actionType) query = query.eq('action', actionType)
     if (Array.isArray(actionTypes) && actionTypes.length > 0) {
-      query = query.in('action_type', actionTypes)
+      query = query.in('action', actionTypes)
     }
     if (fromDate) query = query.gte('created_at', fromDate)
     if (toDate) query = query.lte('created_at', toDate)

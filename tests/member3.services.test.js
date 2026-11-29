@@ -14,59 +14,59 @@ const UUIDS = {
 function createMockDbState() {
   return {
     profiles: [
-      { id: UUIDS.member1, full_name: 'Alice Member', email: 'alice@campus.edu', role: 'MEMBER' },
-      { id: UUIDS.member2, full_name: 'Bob Member', email: 'bob@campus.edu', role: 'MEMBER' },
-      { id: UUIDS.custodian, full_name: 'Carl Custodian', email: 'carl@campus.edu', role: 'CUSTODIAN' },
-      { id: UUIDS.admin, full_name: 'Ada Admin', email: 'ada@campus.edu', role: 'ADMIN' },
+      { id: UUIDS.member1, full_name: 'Alice Member', email: 'alice@campus.edu', role: 'member' },
+      { id: UUIDS.member2, full_name: 'Bob Member', email: 'bob@campus.edu', role: 'member' },
+      { id: UUIDS.custodian, full_name: 'Carl Custodian', email: 'carl@campus.edu', role: 'custodian' },
+      { id: UUIDS.admin, full_name: 'Ada Admin', email: 'ada@campus.edu', role: 'admin' },
     ],
     items: [
       {
         id: UUIDS.itemStock,
-        type: 'FOUND',
+        type: 'found',
         category: 'Phone',
         title: 'Black Pixel Phone',
         description: 'Found near library',
-        status: 'IN_STOCK',
+        status: 'in_stock',
         pre_claim_status: null,
         active_claim_id: null,
-        private_details: JSON.stringify([{ question: 'Lock screen wallpaper?', answer: 'Orange cat' }]),
+        hidden_details: JSON.stringify([{ question: 'Lock screen wallpaper?', answer: 'Orange cat' }]),
         shelf_location: 'B2',
         tag_number: 'LF-2026-000101',
         custodian_id: UUIDS.custodian,
-        reporter_id: UUIDS.custodian,
+        created_by: UUIDS.custodian,
         created_at: '2026-11-28T10:00:00.000Z',
       },
       {
         id: UUIDS.itemDisposed,
-        type: 'FOUND',
+        type: 'found',
         category: 'Books',
         title: 'Water damaged notebook',
-        status: 'DISPOSED',
+        status: 'disposed',
         pre_claim_status: null,
         active_claim_id: null,
-        private_details: 'blue cover',
+        hidden_details: 'blue cover',
         created_at: '2026-11-27T10:00:00.000Z',
       },
       {
         id: UUIDS.itemTransferred,
-        type: 'FOUND',
+        type: 'found',
         category: 'ID Card',
         title: 'Student ID',
-        status: 'TRANSFERRED',
+        status: 'transferred',
         pre_claim_status: null,
         active_claim_id: null,
-        private_details: 'dept cs',
+        hidden_details: 'dept cs',
         created_at: '2026-11-26T10:00:00.000Z',
       },
       {
         id: UUIDS.itemReturned,
-        type: 'FOUND',
+        type: 'found',
         category: 'Keys',
         title: 'Dorm keys',
-        status: 'RETURNED',
+        status: 'returned',
         pre_claim_status: null,
         active_claim_id: null,
-        private_details: 'red keychain',
+        hidden_details: 'red keychain',
         created_at: '2026-11-25T10:00:00.000Z',
       },
     ],
@@ -124,7 +124,7 @@ function buildQueryBuilder(tableName) {
             (c) =>
               c.claimant_id === item.claimant_id &&
               c.item_id === item.item_id &&
-              ['PENDING', 'APPROVED', 'ADMIN_REVIEW'].includes(c.status)
+              ['pending', 'approved', 'admin_review'].includes(c.claim_status)
           )
           if (duplicate) {
             return {
@@ -282,33 +282,33 @@ async function mockRpc(fnName, params) {
 
   if (fnName === 'approve_claim_atomically') {
     const reviewer = db.profiles.find((p) => p.id === params.p_reviewer_id)
-    if (!reviewer || !['ADMIN', 'CUSTODIAN'].includes(reviewer.role)) {
+    if (!reviewer || !['admin', 'custodian'].includes(reviewer.role)) {
       return { data: null, error: { code: 'P0001', message: 'Unauthorized reviewer' } }
     }
     const claim = db.claims.find((c) => c.id === params.p_claim_id)
     if (!claim) return { data: null, error: { code: 'P0001', message: 'Claim not found' } }
-    if (!['PENDING', 'ADMIN_REVIEW'].includes(claim.status)) {
+    if (!['pending', 'admin_review'].includes(claim.claim_status)) {
       return { data: null, error: { code: 'P0001', message: 'Claim cannot be approved' } }
     }
-    if (claim.status === 'ADMIN_REVIEW' && reviewer.role !== 'ADMIN') {
+    if (claim.claim_status === 'admin_review' && reviewer.role !== 'admin') {
       return { data: null, error: { code: 'P0001', message: 'Unauthorized: ADMIN required' } }
     }
     const item = db.items.find((i) => i.id === claim.item_id)
-    if (['TRANSFERRED', 'DISPOSED', 'RETURNED'].includes(item.status)) {
+    if (['transferred', 'disposed', 'returned'].includes(item.status)) {
       return { data: null, error: { code: 'P0001', message: 'Item in terminal status' } }
     }
-    if (item.status === 'CLAIMED') {
-      if (item.active_claim_id !== claim.id || claim.status !== 'ADMIN_REVIEW') {
+    if (item.status === 'claimed') {
+      if (item.active_claim_id !== claim.id || claim.claim_status !== 'admin_review') {
         return { data: null, error: { code: 'P0001', message: 'Item already claimed' } }
       }
     }
 
-    const prevClaimStatus = claim.status
+    const prevClaimStatus = claim.claim_status
     const prevItemStatus = item.status
-    if (item.status !== 'CLAIMED') item.pre_claim_status = item.status
-    item.status = 'CLAIMED'
+    if (item.status !== 'claimed') item.pre_claim_status = item.status
+    item.status = 'claimed'
     item.active_claim_id = claim.id
-    claim.status = 'APPROVED'
+    claim.claim_status = 'approved'
     claim.admin_remarks = params.p_admin_remarks || claim.admin_remarks
 
     if (params.p_reject_competing) {
@@ -316,26 +316,26 @@ async function mockRpc(fnName, params) {
         if (
           comp.item_id === item.id &&
           comp.id !== claim.id &&
-          ['PENDING', 'ADMIN_REVIEW'].includes(comp.status)
+          ['pending', 'admin_review'].includes(comp.status)
         ) {
           db.audit_logs.push({
             id: nextUuid(),
-            action_type: 'CLAIM_REJECTED',
+            action: 'CLAIM_REJECTED',
             user_id: params.p_reviewer_id,
             item_id: item.id,
             claim_id: comp.id,
             previous_state: { status: comp.status },
-            new_state: { status: 'REJECTED' },
+            new_state: { status: 'rejected' },
             created_at: new Date().toISOString(),
           })
-          comp.status = 'REJECTED'
+          comp.status = 'rejected'
           comp.admin_remarks = 'Another claim was approved for this item.'
         }
       }
     }
 
     for (const h of db.handovers) {
-      if (h.claim_id === claim.id && h.status === 'ACTIVE') h.status = 'SUPERSEDED'
+      if (h.claim_id === claim.id && h.handover_status === 'pending') h.handover_status = 'SUPERSEDED'
     }
 
     let handover = null
@@ -348,7 +348,8 @@ async function mockRpc(fnName, params) {
         recipient_id: claim.claimant_id,
         handover_code_hash: params.p_handover_code_hash,
         hash_version: params.p_hash_version ?? 1,
-        status: 'ACTIVE',
+        handover_status: 'pending',
+        used: false,
         id_verified: false,
         failed_attempts: 0,
         is_locked: false,
@@ -360,12 +361,12 @@ async function mockRpc(fnName, params) {
 
     db.audit_logs.push({
       id: nextUuid(),
-      action_type: 'CLAIM_APPROVED',
+      action: 'CLAIM_APPROVED',
       user_id: params.p_reviewer_id,
       item_id: item.id,
       claim_id: claim.id,
       previous_state: { claim_status: prevClaimStatus, item_status: prevItemStatus },
-      new_state: { claim_status: 'APPROVED', item_status: 'CLAIMED', active_claim_id: claim.id },
+      new_state: { claim_status: 'approved', item_status: 'claimed', active_claim_id: claim.id },
       created_at: new Date().toISOString(),
     })
 
@@ -374,24 +375,24 @@ async function mockRpc(fnName, params) {
 
   if (fnName === 'resolve_admin_review_claim') {
     const admin = db.profiles.find((p) => p.id === params.p_admin_id)
-    if (!admin || admin.role !== 'ADMIN') {
+    if (!admin || admin.role !== 'admin') {
       return { data: null, error: { code: 'P0001', message: 'Unauthorized: ADMIN only' } }
     }
     const claim = db.claims.find((c) => c.id === params.p_claim_id)
     if (!claim) return { data: null, error: { code: 'P0001', message: 'Claim not found' } }
-    if (claim.status !== 'ADMIN_REVIEW') {
+    if (claim.claim_status !== 'admin_review') {
       return { data: null, error: { code: 'P0001', message: 'Claim is not in ADMIN_REVIEW' } }
     }
     const item = db.items.find((i) => i.id === claim.item_id)
 
     for (const h of db.handovers) {
-      if (h.claim_id === claim.id && h.status === 'ACTIVE') h.status = 'SUPERSEDED'
+      if (h.claim_id === claim.id && h.handover_status === 'pending') h.handover_status = 'SUPERSEDED'
     }
 
     if (params.p_action === 'REISSUE_OTP') {
-      claim.status = 'APPROVED'
+      claim.claim_status = 'approved'
       claim.admin_remarks = params.p_remarks || 'Reissued by Admin'
-      item.status = 'CLAIMED'
+      item.status = 'claimed'
       item.active_claim_id = claim.id
       const handover = {
         id: nextUuid(),
@@ -401,7 +402,8 @@ async function mockRpc(fnName, params) {
         recipient_id: claim.claimant_id,
         handover_code_hash: params.p_handover_code_hash,
         hash_version: params.p_hash_version ?? 1,
-        status: 'ACTIVE',
+        handover_status: 'pending',
+        used: false,
         id_verified: false,
         failed_attempts: 0,
         is_locked: false,
@@ -411,7 +413,7 @@ async function mockRpc(fnName, params) {
       db.handovers.push(handover)
       db.audit_logs.push({
         id: nextUuid(),
-        action_type: 'CLAIM_APPROVED',
+        action: 'CLAIM_APPROVED',
         user_id: params.p_admin_id,
         item_id: item.id,
         claim_id: claim.id,
@@ -421,16 +423,16 @@ async function mockRpc(fnName, params) {
     }
 
     if (params.p_action === 'REJECT_AND_RELEASE') {
-      claim.status = 'REJECTED'
+      claim.claim_status = 'rejected'
       claim.admin_remarks = params.p_remarks
-      if (item.status === 'CLAIMED' && item.active_claim_id === claim.id) {
-        item.status = item.pre_claim_status || 'IN_STOCK'
+      if (item.status === 'claimed' && item.active_claim_id === claim.id) {
+        item.status = item.pre_claim_status || 'in_stock'
         item.active_claim_id = null
         item.pre_claim_status = null
       }
       db.audit_logs.push({
         id: nextUuid(),
-        action_type: 'CLAIM_REJECTED',
+        action: 'CLAIM_REJECTED',
         user_id: params.p_admin_id,
         item_id: item.id,
         claim_id: claim.id,
@@ -443,11 +445,11 @@ async function mockRpc(fnName, params) {
   if (fnName === 'issue_handover_otp_atomically') {
     const claim = db.claims.find((c) => c.id === params.p_claim_id)
     if (!claim) return { data: null, error: { code: 'P0001', message: 'Claim not found' } }
-    if (claim.status !== 'APPROVED') {
+    if (claim.claim_status !== 'approved') {
       return { data: null, error: { code: 'P0001', message: 'Claim must be APPROVED' } }
     }
     for (const h of db.handovers) {
-      if (h.claim_id === claim.id && h.status === 'ACTIVE') h.status = 'SUPERSEDED'
+      if (h.claim_id === claim.id && h.handover_status === 'pending') h.handover_status = 'SUPERSEDED'
     }
     const handover = {
       id: nextUuid(),
@@ -457,7 +459,8 @@ async function mockRpc(fnName, params) {
       recipient_id: claim.claimant_id,
       handover_code_hash: params.p_handover_code_hash,
       hash_version: params.p_hash_version ?? 1,
-      status: 'ACTIVE',
+      handover_status: 'pending',
+      used: false,
       id_verified: false,
       failed_attempts: 0,
       is_locked: false,
@@ -471,26 +474,26 @@ async function mockRpc(fnName, params) {
   if (fnName === 'verify_handover_otp_atomically') {
     const claim = db.claims.find((c) => c.id === params.p_claim_id)
     if (!claim) return { data: { status: 'NOT_FOUND', attempts_remaining: 0 }, error: null }
-    if (claim.status === 'ADMIN_REVIEW') {
-      return { data: { status: 'LOCKED', attempts_remaining: 0, claim_status: 'ADMIN_REVIEW' }, error: null }
+    if (claim.claim_status === 'admin_review') {
+      return { data: { status: 'LOCKED', attempts_remaining: 0, claim_status: 'admin_review' }, error: null }
     }
-    if (claim.status !== 'APPROVED') {
+    if (claim.claim_status !== 'approved') {
       return { data: { status: 'INVALID', attempts_remaining: 0 }, error: null }
     }
 
-    // Prioritize ACTIVE handover over LOCKED rows (matches SQL ORDER BY (status = 'ACTIVE') DESC, timestamp DESC)
+    // Prioritize ACTIVE handover over LOCKED rows (matches SQL ORDER BY (status = 'pending') DESC, timestamp DESC)
     const candidates = db.handovers
-      .filter((h) => h.claim_id === claim.id && ['ACTIVE', 'LOCKED'].includes(h.status))
+      .filter((h) => h.claim_id === claim.id && ['pending', 'LOCKED'].includes(h.handover_status))
       .sort((a, b) => {
-        const aActive = a.status === 'ACTIVE' ? 1 : 0
-        const bActive = b.status === 'ACTIVE' ? 1 : 0
+        const aActive = a.handover_status === 'pending' ? 1 : 0
+        const bActive = b.handover_status === 'pending' ? 1 : 0
         if (aActive !== bActive) return bActive - aActive
         return String(b.timestamp).localeCompare(String(a.timestamp))
       })
     const handover = candidates[0]
     if (!handover) return { data: { status: 'INVALID', attempts_remaining: 0 }, error: null }
 
-    if (handover.status === 'LOCKED' || handover.is_locked || handover.failed_attempts >= 3) {
+    if (handover.handover_status === 'LOCKED' || handover.is_locked || handover.failed_attempts >= 3) {
       return {
         data: { status: 'LOCKED', attempts_remaining: 0, failed_attempts: handover.failed_attempts },
         error: null,
@@ -498,7 +501,7 @@ async function mockRpc(fnName, params) {
     }
 
     if (handover.expires_at && new Date(handover.expires_at).getTime() < Date.now()) {
-      handover.status = 'EXPIRED'
+      handover.handover_status = 'expired'
       return { data: { status: 'EXPIRED', attempts_remaining: 3 - handover.failed_attempts }, error: null }
     }
 
@@ -506,15 +509,15 @@ async function mockRpc(fnName, params) {
       handover.failed_attempts += 1
       if (handover.failed_attempts >= 3) {
         handover.is_locked = true
-        handover.status = 'LOCKED'
-        claim.status = 'ADMIN_REVIEW'
+        handover.is_locked = true
+        claim.claim_status = 'admin_review'
         db.audit_logs.push({
           id: nextUuid(),
-          action_type: 'OTP_LOCKED_ADMIN_REVIEW',
+          action: 'OTP_LOCKED_ADMIN_REVIEW',
           user_id: params.p_custodian_id,
           item_id: claim.item_id,
           claim_id: claim.id,
-          new_state: { failed_attempts: handover.failed_attempts, claim_status: 'ADMIN_REVIEW' },
+          new_state: { failed_attempts: handover.failed_attempts, claim_status: 'admin_review' },
           created_at: new Date().toISOString(),
         })
         return {
@@ -524,7 +527,7 @@ async function mockRpc(fnName, params) {
       }
       db.audit_logs.push({
         id: nextUuid(),
-        action_type: 'OTP_VERIFICATION_FAILED',
+        action: 'OTP_VERIFICATION_FAILED',
         user_id: params.p_custodian_id,
         item_id: claim.item_id,
         claim_id: claim.id,
@@ -540,16 +543,16 @@ async function mockRpc(fnName, params) {
       }
     }
 
-    handover.status = 'VERIFIED'
+    handover.handover_status = 'VERIFIED'
     handover.id_verified = true
-    claim.status = 'COMPLETED'
+    claim.claim_status = 'completed'
     const item = db.items.find((i) => i.id === claim.item_id)
-    item.status = 'RETURNED'
+    item.status = 'returned'
     item.active_claim_id = null
     item.pre_claim_status = null
     db.audit_logs.push({
       id: nextUuid(),
-      action_type: 'ITEM_HANDED_OVER',
+      action: 'ITEM_HANDED_OVER',
       user_id: params.p_custodian_id,
       item_id: item.id,
       claim_id: claim.id,
@@ -566,10 +569,10 @@ async function mockRpc(fnName, params) {
     const item = db.items.find((i) => i.id === params.p_item_id)
     if (!item) return { data: null, error: { code: 'P0001', message: 'Item not found' } }
     const allowed = {
-      REPORTED: ['IN_STOCK', 'IN_CUSTODY', 'TRANSFERRED', 'DISPOSED'],
-      IN_STOCK: ['CLAIMED', 'RETURNED', 'TRANSFERRED', 'DISPOSED'],
-      IN_CUSTODY: ['IN_STOCK', 'CLAIMED', 'RETURNED', 'TRANSFERRED', 'DISPOSED'],
-      CLAIMED: ['IN_STOCK', 'RETURNED', 'TRANSFERRED', 'DISPOSED'],
+      reported: ['in_stock', 'in_custody', 'transferred', 'disposed'],
+      in_stock: ['claimed', 'returned', 'transferred', 'disposed'],
+      in_custody: ['in_stock', 'claimed', 'returned', 'transferred', 'disposed'],
+      claimed: ['in_stock', 'returned', 'transferred', 'disposed'],
     }
     if (!(allowed[item.status] || []).includes(params.p_new_status)) {
       return {
@@ -578,15 +581,15 @@ async function mockRpc(fnName, params) {
       }
     }
     item.status = params.p_new_status
-    if (['IN_STOCK', 'RETURNED', 'TRANSFERRED', 'DISPOSED'].includes(params.p_new_status)) {
+    if (['in_stock', 'returned', 'transferred', 'disposed'].includes(params.p_new_status)) {
       item.active_claim_id = null
       item.pre_claim_status = null
     }
     let rejectedCount = 0
-    if (['DISPOSED', 'TRANSFERRED'].includes(params.p_new_status)) {
+    if (['disposed', 'transferred'].includes(params.p_new_status)) {
       for (const c of db.claims) {
-        if (c.item_id === item.id && ['PENDING', 'ADMIN_REVIEW'].includes(c.status)) {
-          c.status = 'REJECTED'
+        if (c.item_id === item.id && ['pending', 'admin_review'].includes(c.claim_status)) {
+          c.claim_status = 'rejected'
           c.admin_remarks = `System: Claim automatically rejected because item was marked ${params.p_new_status}.`
           rejectedCount += 1
         }
@@ -598,15 +601,15 @@ async function mockRpc(fnName, params) {
   if (fnName === 'expire_stale_handovers') {
     const expired = []
     for (const h of db.handovers) {
-      if (h.status === 'ACTIVE' && !h.id_verified && h.expires_at && new Date(h.expires_at).getTime() < Date.now()) {
-        h.status = 'EXPIRED'
+      if (h.handover_status === 'pending' && !h.id_verified && h.expires_at && new Date(h.expires_at).getTime() < Date.now()) {
+        h.handover_status = 'expired'
         expired.push(h.id)
         const claim = db.claims.find((c) => c.id === h.claim_id)
-        if (claim && claim.status === 'APPROVED') {
-          claim.status = 'PENDING'
+        if (claim && claim.claim_status === 'approved') {
+          claim.claim_status = 'pending'
           const item = db.items.find((i) => i.id === claim.item_id)
-          if (item && item.status === 'CLAIMED' && item.active_claim_id === claim.id) {
-            item.status = item.pre_claim_status || 'IN_STOCK'
+          if (item && item.status === 'claimed' && item.active_claim_id === claim.id) {
+            item.status = item.pre_claim_status || 'in_stock'
             item.active_claim_id = null
             item.pre_claim_status = null
           }
@@ -716,10 +719,9 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
     })
     expect(fail3.success).toBe(false)
     expect(fail3.code).toBe(ERROR_CODES.OTP_LOCKED)
-    expect(db.claims[0].status).toBe('ADMIN_REVIEW')
+    expect(db.claims[0].claim_status).toBe('admin_review')
     expect(db.handovers[0].is_locked).toBe(true)
-    expect(db.handovers[0].status).toBe('LOCKED')
-    expect(db.audit_logs.some((l) => l.action_type === 'OTP_LOCKED_ADMIN_REVIEW')).toBe(true)
+    expect(db.audit_logs.some((l) => l.action === 'OTP_LOCKED_ADMIN_REVIEW')).toBe(true)
   })
 
   it('allows ADMIN to re-approve an ADMIN_REVIEW claim and reissue OTP', async () => {
@@ -741,7 +743,7 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
         custodianId: UUIDS.custodian,
       })
     }
-    expect(db.claims[0].status).toBe('ADMIN_REVIEW')
+    expect(db.claims[0].claim_status).toBe('admin_review')
 
     const custodianTry = await claimService.resolveAdminReviewClaim({
       claimId: submitted.data.id,
@@ -759,7 +761,7 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
       remarks: 'Verified student ID in person; reissuing OTP',
     })
     expect(resolved.success).toBe(true)
-    expect(resolved.data.claim.status).toBe('APPROVED')
+    expect(resolved.data.claim.claim_status).toBe('approved')
     expect(resolved.data.handover.otp).toMatch(/^\d{6}$/)
 
     const verified = await handoverService.verifyHandoverOtp({
@@ -768,8 +770,8 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
       custodianId: UUIDS.custodian,
     })
     expect(verified.success).toBe(true)
-    expect(verified.data.claim.status).toBe('COMPLETED')
-    expect(verified.data.item.status).toBe('RETURNED')
+    expect(verified.data.claim.claim_status).toBe('completed')
+    expect(verified.data.item.status).toBe('returned')
   })
 
   it('allows ADMIN to resolve ADMIN_REVIEW via REJECT_AND_RELEASE returning item to IN_STOCK', async () => {
@@ -799,8 +801,8 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
       remarks: 'Impostor failed desk verification',
     })
     expect(released.success).toBe(true)
-    expect(released.data.claim.status).toBe('REJECTED')
-    expect(released.data.item.status).toBe('IN_STOCK')
+    expect(released.data.claim.claim_status).toBe('rejected')
+    expect(released.data.item.status).toBe('in_stock')
   })
 
   it('rejects invalid inventory status transitions and auto-rejects pending claims on DISPOSED', async () => {
@@ -828,7 +830,7 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
     })
     expect(disposeRes.success).toBe(true)
     expect(disposeRes.autoRejectedClaimsCount).toBe(1)
-    expect(db.claims[0].status).toBe('REJECTED')
+    expect(db.claims[0].claim_status).toBe('rejected')
   })
 
   it('handles expired OTP during verification and expires stale handovers via job', async () => {
@@ -852,21 +854,21 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
     })
     expect(verifyExpired.success).toBe(false)
     expect(verifyExpired.code).toBe(ERROR_CODES.OTP_EXPIRED)
-    expect(db.handovers[0].status).toBe('EXPIRED')
+    expect(db.handovers[0].handover_status).toBe('expired')
 
-    db.handovers[0].status = 'ACTIVE'
+    db.handovers[0].handover_status = 'pending'
     const jobRes = await runExpireStaleHandovers()
     expect(jobRes.success).toBe(true)
     expect(jobRes.data.expired_count).toBe(1)
-    expect(db.claims[0].status).toBe('PENDING')
-    expect(db.items[0].status).toBe('IN_STOCK')
+    expect(db.claims[0].claim_status).toBe('pending')
+    expect(db.items[0].status).toBe('in_stock')
   })
 
   it('enforces pagination bounds and returns metadata for getAuditLogs and getExpectedInStockItems', async () => {
     for (let i = 0; i < 25; i += 1) {
       db.audit_logs.push({
         id: nextUuid(),
-        action_type: 'CLAIM_SUBMITTED',
+        action: 'CLAIM_SUBMITTED',
         user_id: UUIDS.member1,
         item_id: UUIDS.itemStock,
         created_at: new Date(Date.now() + i * 1000).toISOString(),
@@ -909,7 +911,7 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
       autoGenerateOtp: false,
     })
     expect(noOtpApproval.success).toBe(true)
-    expect(noOtpApproval.data.claim.status).toBe('APPROVED')
+    expect(noOtpApproval.data.claim.claim_status).toBe('approved')
     expect(noOtpApproval.data.handover).toBeNull()
 
     const submitted2 = await claimService.submitClaim({
@@ -920,9 +922,9 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
     expect(submitted2.success).toBe(false) // item is CLAIMED now
 
     // Reset item & claim for missing/null RPC checks
-    db.items[0].status = 'IN_STOCK'
+    db.items[0].status = 'in_stock'
     db.items[0].active_claim_id = null
-    db.claims[0].status = 'PENDING'
+    db.claims[0].claim_status = 'pending'
 
     db.rpcMissing = true
     const missingRes = await claimService.reviewClaim({

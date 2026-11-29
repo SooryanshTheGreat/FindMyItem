@@ -24,12 +24,12 @@ import {
  * Canonical claim lifecycle statuses.
  */
 export const CLAIM_STATUSES = Object.freeze({
-  PENDING: 'PENDING',
-  APPROVED: 'APPROVED',
-  REJECTED: 'REJECTED',
-  COMPLETED: 'COMPLETED',
-  ADMIN_REVIEW: 'ADMIN_REVIEW',
-  EXPIRED: 'EXPIRED',
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  COMPLETED: 'completed',
+  ADMIN_REVIEW: 'admin_review',
+  EXPIRED: 'expired',
 })
 
 /**
@@ -43,14 +43,14 @@ export const ADMIN_REVIEW_ACTIONS = Object.freeze({
 /**
  * Terminal item statuses for which claims are strictly prohibited.
  */
-const TERMINAL_ITEM_STATUSES = new Set(['TRANSFERRED', 'DISPOSED', 'RETURNED'])
+const TERMINAL_ITEM_STATUSES = new Set(['transferred', 'disposed', 'returned'])
 
 /**
  * Non-claimable item statuses (terminal statuses plus already claimed items).
  */
 const UNCLAIMABLE_ITEM_STATUSES = new Set([
   ...TERMINAL_ITEM_STATUSES,
-  'CLAIMED',
+  'claimed',
 ])
 
 /**
@@ -221,7 +221,7 @@ export async function getOwnershipQuestions(itemId) {
 
     const { data: item, error } = await supabaseAdmin
       .from('items')
-      .select('id, type, status, private_details')
+      .select('id, type, status, hidden_details')
       .eq('id', itemCheck.value)
       .single()
 
@@ -229,7 +229,7 @@ export async function getOwnershipQuestions(itemId) {
       return errorResponse(error || 'Item not found.', 'Item not found.', ERROR_CODES.NOT_FOUND)
     }
 
-    if (item.type !== 'FOUND') {
+    if (item.type !== 'found') {
       return errorResponse(
         'Ownership questions are only applicable to FOUND items.',
         'Ownership questions are only applicable to FOUND items.',
@@ -237,7 +237,7 @@ export async function getOwnershipQuestions(itemId) {
       )
     }
 
-    const parsed = safeParseJson(item.private_details)
+    const parsed = safeParseJson(item.hidden_details)
     let questions = []
 
     if (Array.isArray(parsed)) {
@@ -338,7 +338,7 @@ export async function submitClaim({
       return errorResponse(itemError || 'Target item not found.', 'Target item not found.', ERROR_CODES.NOT_FOUND)
     }
 
-    if (item.type !== 'FOUND') {
+    if (item.type !== 'found') {
       return errorResponse(
         'Claims can only be submitted for FOUND items.',
         'Claims can only be submitted for FOUND items.',
@@ -365,10 +365,10 @@ export async function submitClaim({
     // 2. Application-level duplicate check (DB partial unique index enforces atomically)
     const { data: existingClaim, error: duplicateError } = await supabaseAdmin
       .from('claims')
-      .select('id, status')
+      .select('id, claim_status')
       .eq('item_id', itemCheck.value)
       .eq('claimant_id', claimantCheck.value)
-      .in('status', [
+      .in('claim_status', [
         CLAIM_STATUSES.PENDING,
         CLAIM_STATUSES.APPROVED,
         CLAIM_STATUSES.ADMIN_REVIEW,
@@ -381,7 +381,7 @@ export async function submitClaim({
 
     if (existingClaim) {
       return errorResponse(
-        `You already have an active (${existingClaim.status}) claim for this item.`,
+        `You already have an active (${existingClaim.claim_status}) claim for this item.`,
         'You already have an active claim for this item.',
         ERROR_CODES.DUPLICATE_CLAIM
       )
@@ -408,8 +408,8 @@ export async function submitClaim({
       .insert({
         item_id: itemCheck.value,
         claimant_id: claimantCheck.value,
-        status: CLAIM_STATUSES.PENDING,
-        answers: serializedAnswers,
+        claim_status: CLAIM_STATUSES.PENDING,
+        verification_notes: serializedAnswers,
       })
       .select()
       .single()
@@ -466,9 +466,9 @@ export async function validateOwnershipAnswers(claimId, reviewerId) {
         id,
         item_id,
         claimant_id,
-        status,
-        answers,
-        item:items!item_id (id, title, category, private_details)
+        claim_status,
+        verification_notes,
+        item:items!item_id (id, title, category, hidden_details)
       `)
       .eq('id', claimCheck.value)
       .single()
@@ -477,7 +477,7 @@ export async function validateOwnershipAnswers(claimId, reviewerId) {
       return errorResponse(claimError || 'Claim not found.', 'Claim not found.', ERROR_CODES.NOT_FOUND)
     }
 
-    const parsedAnswers = safeParseJson(claim.answers)
+    const parsedAnswers = safeParseJson(claim.verification_notes)
     const answerPayload =
       parsedAnswers &&
       typeof parsedAnswers === 'object' &&
@@ -486,13 +486,13 @@ export async function validateOwnershipAnswers(claimId, reviewerId) {
         ? parsedAnswers.answers
         : parsedAnswers
 
-    const evaluation = evaluateOwnershipAnswers(claim.item?.private_details, answerPayload)
+    const evaluation = evaluateOwnershipAnswers(claim.item?.hidden_details, answerPayload)
 
     return successResponse({
       claimId: claim.id,
       itemId: claim.item_id,
       claimantAnswers: answerPayload,
-      expectedDetails: safeParseJson(claim.item?.private_details),
+      expectedDetails: safeParseJson(claim.item?.hidden_details),
       evaluation,
     })
   } catch (err) {
@@ -518,8 +518,8 @@ export async function getClaimById(claimId) {
         id,
         item_id,
         claimant_id,
-        status,
-        answers,
+        claim_status,
+        verification_notes,
         admin_remarks,
         created_at,
         claimant:profiles!claimant_id (id, full_name, email, role),
@@ -591,11 +591,11 @@ export async function getClaimsByUser(claimantId) {
         id,
         item_id,
         claimant_id,
-        status,
-        answers,
+        claim_status,
+        verification_notes,
         admin_remarks,
         created_at,
-        item:items!item_id (id, title, category, status, image_url, location)
+        item:items!item_id (id, title, category, status, photo_url, location)
       `)
       .eq('claimant_id', claimantCheck.value)
       .order('created_at', { ascending: false })
@@ -641,14 +641,14 @@ export async function getPendingClaims({
         id,
         item_id,
         claimant_id,
-        status,
-        answers,
+        claim_status,
+        verification_notes,
         admin_remarks,
         created_at,
         claimant:profiles!claimant_id (id, full_name, email, role),
         item:items!item_id (id, title, category, brand, color, status, shelf_location, tag_number)
       `)
-      .in('status', targetStatuses)
+      .in('claim_status', targetStatuses)
       .order('created_at', { ascending: true })
       .limit(safeLimit)
 
@@ -688,8 +688,8 @@ export async function listClaims({ reviewerId, status = null, limit = 50 } = {})
         id,
         item_id,
         claimant_id,
-        status,
-        answers,
+        claim_status,
+        verification_notes,
         admin_remarks,
         created_at,
         claimant:profiles!claimant_id (id, full_name, email, role),
@@ -699,7 +699,7 @@ export async function listClaims({ reviewerId, status = null, limit = 50 } = {})
       .limit(safeLimit)
 
     if (status) {
-      query = query.eq('status', status)
+      query = query.eq('claim_status', status)
     }
 
     const { data, error } = await query
@@ -1065,10 +1065,10 @@ export async function reviewClaim({
         id,
         item_id,
         claimant_id,
-        status,
-        answers,
+        claim_status,
+        verification_notes,
         admin_remarks,
-        item:items!item_id (id, status, private_details)
+        item:items!item_id (id, status, hidden_details)
       `)
       .eq('id', claimCheck.value)
       .single()
@@ -1077,16 +1077,16 @@ export async function reviewClaim({
       return errorResponse(claimError || 'Claim not found.', 'Claim not found.', ERROR_CODES.NOT_FOUND)
     }
 
-    if (![CLAIM_STATUSES.PENDING, CLAIM_STATUSES.ADMIN_REVIEW].includes(claim.status)) {
+    if (![CLAIM_STATUSES.PENDING, CLAIM_STATUSES.ADMIN_REVIEW].includes(claim.claim_status)) {
       return errorResponse(
-        `Only PENDING or ADMIN_REVIEW claims can be reviewed (current: '${claim.status}').`,
+        `Only pending or admin_review claims can be reviewed (current: '${claim.claim_status}').`,
         'Claim cannot be reviewed in its current status.',
         ERROR_CODES.INVALID_TRANSITION
       )
     }
 
     const requiredRoles =
-      claim.status === CLAIM_STATUSES.ADMIN_REVIEW ? ['ADMIN'] : ['ADMIN', 'CUSTODIAN']
+      claim.claim_status === CLAIM_STATUSES.ADMIN_REVIEW ? ['admin'] : ['admin', 'custodian']
     const authCheck = await verifyUserRole(reviewerId, requiredRoles)
     if (!authCheck.authorized) return errorResponse(authCheck.error, authCheck.error, ERROR_CODES.UNAUTHORIZED)
 
@@ -1101,7 +1101,7 @@ export async function reviewClaim({
       )
     }
 
-    const parsedAnswers = safeParseJson(claim.answers)
+    const parsedAnswers = safeParseJson(claim.verification_notes)
     const answerPayload =
       parsedAnswers &&
       typeof parsedAnswers === 'object' &&
@@ -1110,17 +1110,19 @@ export async function reviewClaim({
         ? parsedAnswers.answers
         : parsedAnswers
 
-    const evaluation = evaluateOwnershipAnswers(claim.item?.private_details, answerPayload)
+    const evaluation = evaluateOwnershipAnswers(claim.item?.hidden_details, answerPayload)
 
     if (decisionCheck.value === CLAIM_STATUSES.REJECTED) {
       const { data: updatedClaim, error: updateError } = await supabaseAdmin
         .from('claims')
         .update({
-          status: CLAIM_STATUSES.REJECTED,
+          claim_status: CLAIM_STATUSES.REJECTED,
           admin_remarks: remarksCheck.value,
+          reviewed_by: reviewerId,
+          reviewed_at: new Date().toISOString(),
         })
         .eq('id', claimCheck.value)
-        .eq('status', claim.status)
+        .eq('claim_status', claim.claim_status)
         .select()
         .single()
 
@@ -1129,13 +1131,15 @@ export async function reviewClaim({
       }
 
       await createAuditLog({
-        actionType: AUDIT_ACTIONS.CLAIM_REJECTED,
+        actionType: AUDIT_ACTIONS.CLAIM_DECIDED,
         userId: reviewerId,
         itemId: claim.item_id,
         claimId: claim.id,
-        previousState: { status: claim.status },
-        newState: {
-          status: CLAIM_STATUSES.REJECTED,
+        entityType: 'claim',
+        entityId: claim.id,
+        details: {
+          decision: CLAIM_STATUSES.REJECTED,
+          item_id: claim.item_id,
           admin_remarks: remarksCheck.value,
           answer_match_score: evaluation.matchScore,
         },
