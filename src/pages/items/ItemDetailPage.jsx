@@ -14,6 +14,7 @@ import {
   Share2,
   ShieldAlert,
   Award,
+  EyeOff,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '../../demo/demoAuth.js'
@@ -280,13 +281,23 @@ export function ItemDetailPage() {
 
       <Card className="overflow-hidden p-0">
         <div className="grid grid-cols-1 md:grid-cols-2">
-          <div className="flex items-center justify-center bg-slate-100 dark:bg-slate-900/60 min-h-[16rem]">
+          <div className="relative overflow-hidden flex items-center justify-center bg-slate-100 dark:bg-slate-900/60 min-h-[16rem]">
             {imageSrc ? (
-              <img
-                src={imageSrc}
-                alt={item.title}
-                className="h-full max-h-96 w-full object-cover"
-              />
+              <>
+                <img
+                  src={imageSrc}
+                  alt={item.title}
+                  className={`h-full max-h-96 w-full object-cover ${
+                    isStaff ? '' : 'blur-[5px] scale-105'
+                  }`}
+                />
+                {!isStaff && (
+                  <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-[#132A2E]/80 text-[#FAF8F5] px-2.5 py-1 text-[11px] font-medium">
+                    <EyeOff className="h-3 w-3" />
+                    Privacy blur
+                  </span>
+                )}
+              </>
             ) : (
               <span className="text-sm text-slate-400 dark:text-slate-500">No photo uploaded</span>
             )}

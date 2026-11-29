@@ -290,7 +290,7 @@ export default function LandingPage() {
                       <img
                         src={photoUrl}
                         alt={item.title}
-                        className="h-full w-full object-cover blur-md scale-110 transition-transform duration-300 group-hover:scale-105"
+                        className="h-full w-full object-cover blur-[5px] scale-105 transition-transform duration-300 group-hover:scale-105"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-[#516266] dark:text-[#9BA4AC]">
