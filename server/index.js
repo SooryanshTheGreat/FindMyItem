@@ -9,6 +9,7 @@ import { inventoryService } from '../src/services/inventoryService.js'
 import { ERROR_CODES } from '../src/services/serviceUtils.js'
 
 const PORT = Number(process.env.API_PORT || process.env.PORT || 3001)
+const PHOTO_REVEAL_MIN_SCORE = 50
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
@@ -21,6 +22,13 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 const supabaseAuthVerifier = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
 })
+
+function createUserClient(token) {
+  return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  })
+}
 
 // Canonical public projection for items (supabase/schema.sql). `hidden_details`
 // is deliberately absent, and there is no `custodian_id` column.
@@ -96,6 +104,7 @@ async function authenticate(req, res, next) {
 
     req.auth = {
       userId: profile.id,
+      token,
       // profiles.role is lowercase ('member'/'custodian'/'admin'); the route
       // guards in this server compare uppercase constants.
       role: String(profile.role || 'member').toUpperCase(),
@@ -239,9 +248,88 @@ app.post('/api/claims', authenticate, async (req, res) => {
   return sendServiceResult(res, result, 201)
 })
 
+app.get('/api/items/:itemId/photo-url', authenticate, async (req, res) => {
+  const itemId = String(req.params.itemId || '').trim()
+  const { data: allowed, error: permErr } = await supabaseAdmin.rpc(
+    'can_view_original_item_photo',
+    { p_item_id: itemId, p_user_id: req.auth.userId }
+  )
+  if (permErr) {
+    return res.status(400).json({ success: false, error: permErr.message })
+  }
+  if (!allowed) {
+    return res.status(403).json({
+      success: false,
+      error: 'You are not authorized to view the original photo for this item.',
+      code: ERROR_CODES.UNAUTHORIZED,
+    })
+  }
+
+  const { data: item, error: itemErr } = await supabaseAdmin
+    .from('items')
+    .select('id, type, photo_url, original_photo_path')
+    .eq('id', itemId)
+    .single()
+  if (itemErr || !item) {
+    return res.status(404).json({ success: false, error: 'Item not found.', code: ERROR_CODES.NOT_FOUND })
+  }
+
+  if (item.type === 'lost') {
+    return res.json({ success: true, data: { url: item.photo_url || null, signed: false } })
+  }
+
+  const origPath = item.original_photo_path
+  if (!origPath) {
+    return res.json({ success: true, data: { url: null, signed: false } })
+  }
+  if (/^https?:\/\//i.test(origPath)) {
+    return res.json({ success: true, data: { url: origPath, signed: false } })
+  }
+
+  const { data: signedData, error: signErr } = await supabaseAdmin.storage
+    .from('found-item-originals')
+    .createSignedUrl(origPath, 60)
+
+  if (signErr || !signedData?.signedUrl) {
+    return res.status(500).json({
+      success: false,
+      error: signErr?.message || 'Failed to generate signed photo URL.',
+    })
+  }
+
+  return res.json({ success: true, data: { url: signedData.signedUrl, signed: true, expiresIn: 60 } })
+})
+
 app.get('/api/claims/mine', authenticate, async (req, res) => {
   const result = await claimService.getClaimsByUser(req.auth.userId)
+  if (result.success && Array.isArray(result.data) && result.data.length > 0) {
+    const claimIds = result.data.map((c) => c.id)
+    const { data: reveals } = await supabaseAdmin
+      .from('photo_reveals')
+      .select('id, claim_id, item_id, revealed_at, expires_at, claimant_response, responded_at')
+      .in('claim_id', claimIds)
+      .order('revealed_at', { ascending: false })
+    if (Array.isArray(reveals)) {
+      const latestByClaim = {}
+      for (const r of reveals) {
+        if (!latestByClaim[r.claim_id]) latestByClaim[r.claim_id] = r
+      }
+      result.data = result.data.map((c) => ({ ...c, photo_reveal: latestByClaim[c.id] || null }))
+    }
+  }
   return sendServiceResult(res, result)
+})
+
+app.post('/api/claims/:id/photo-reveal/respond', authenticate, async (req, res) => {
+  const userClient = createUserClient(req.auth.token)
+  const { data, error } = await userClient.rpc('respond_to_photo_reveal', {
+    p_claim_id: req.params.id,
+    p_confirmed: Boolean(req.body?.confirmed),
+  })
+  if (error) {
+    return res.status(400).json({ success: false, error: error.message })
+  }
+  return res.json({ success: true, data })
 })
 
 // Admin/Custodian claim routes (reviewerId/adminId ALWAYS from verified JWT)
@@ -255,9 +343,16 @@ app.get('/api/admin/claims', authenticate, requireRole(['ADMIN', 'CUSTODIAN']), 
 })
 
 app.get('/api/admin/claims/:id', authenticate, requireRole(['ADMIN', 'CUSTODIAN']), async (req, res) => {
-  const [claimRes, evalRes] = await Promise.all([
+  const [claimRes, evalRes, revealRes] = await Promise.all([
     claimService.getClaimById(req.params.id),
     claimService.validateOwnershipAnswers(req.params.id, req.auth.userId),
+    supabaseAdmin
+      .from('photo_reveals')
+      .select('id, claim_id, item_id, revealed_at, expires_at, claimant_response, responded_at')
+      .eq('claim_id', req.params.id)
+      .order('revealed_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ])
   if (!claimRes.success) return sendServiceResult(res, claimRes)
   return res.json({
@@ -265,8 +360,35 @@ app.get('/api/admin/claims/:id', authenticate, requireRole(['ADMIN', 'CUSTODIAN'
     data: {
       claim: claimRes.data,
       verification: evalRes.success ? evalRes.data : null,
+      photo_reveal: revealRes?.data || null,
+      revealMinScore: PHOTO_REVEAL_MIN_SCORE,
     },
   })
+})
+
+app.post('/api/admin/claims/:id/reveal-photo', authenticate, requireRole(['ADMIN', 'CUSTODIAN']), async (req, res) => {
+  const evalRes = await claimService.validateOwnershipAnswers(req.params.id, req.auth.userId)
+  if (!evalRes.success) {
+    return sendServiceResult(res, evalRes)
+  }
+  const matchScore = Number(evalRes.data?.evaluation?.matchScore ?? 0)
+  if (matchScore < PHOTO_REVEAL_MIN_SCORE) {
+    return res.status(400).json({
+      success: false,
+      error: `Match score (${matchScore}%) is below the ${PHOTO_REVEAL_MIN_SCORE}% threshold required to reveal the photo.`,
+      code: ERROR_CODES.VALIDATION_ERROR,
+    })
+  }
+
+  const userClient = createUserClient(req.auth.token)
+  const { data, error } = await userClient.rpc('reveal_photo_to_claimant', {
+    p_claim_id: req.params.id,
+    p_match_score: Math.round(matchScore),
+  })
+  if (error) {
+    return res.status(400).json({ success: false, error: error.message })
+  }
+  return res.json({ success: true, data })
 })
 
 app.post('/api/admin/claims/:id/review', authenticate, requireRole(['ADMIN', 'CUSTODIAN']), async (req, res) => {

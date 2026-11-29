@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase.js'
 import {
+  FOUND_ORIGINALS_BUCKET,
   ITEM_COLUMNS,
   ITEM_IMAGES_BUCKET as CONTRACT_ITEM_IMAGES_BUCKET,
   ITEM_OWNER_COLUMN,
@@ -9,6 +10,7 @@ import {
   TABLES,
   normalizeEnum,
 } from '../utils/dbContract.js'
+import { createBlurredThumbnailFile } from '../utils/blurThumbnail.js'
 import { DEMO_MODE } from '../demo/demoMode.js'
 import * as demoStore from '../demo/demoStore.js'
 
@@ -690,20 +692,57 @@ export async function createItem(itemData, reporterIdOrOptions = {}) {
 
   const imageFile = options.imageFile || itemData?.imageFile || itemData?.file
   let uploadedImagePath = null
+  let uploadedOriginalPath = null
+  const isFound = payload.type === ITEM_TYPES.FOUND
 
   if (imageFile) {
-    const uploadResult = await uploadItemImage(imageFile, {
-      bucket: options.bucket || ITEM_IMAGES_BUCKET,
-      userId: payload[ITEM_OWNER_COLUMN],
-      folder: payload.type.toLowerCase(),
-    })
+    if (isFound) {
+      // 1. Store original sharp photo in PRIVATE bucket
+      const origResult = await uploadItemImage(imageFile, {
+        bucket: FOUND_ORIGINALS_BUCKET,
+        userId: payload[ITEM_OWNER_COLUMN],
+        folder: 'found',
+        signed: true,
+      })
 
-    if (uploadResult.error) {
-      return { data: null, error: uploadResult.error }
+      if (origResult.error) {
+        return { data: null, error: origResult.error }
+      }
+
+      uploadedOriginalPath = origResult.data.path
+      payload.original_photo_path = uploadedOriginalPath
+
+      // 2. Generate and upload baked heavily-blurred thumbnail to public bucket
+      try {
+        const blurredThumb = await createBlurredThumbnailFile(imageFile)
+        if (blurredThumb) {
+          const thumbResult = await uploadItemImage(blurredThumb, {
+            bucket: options.bucket || ITEM_IMAGES_BUCKET,
+            userId: payload[ITEM_OWNER_COLUMN],
+            folder: 'found-thumbs',
+          })
+          if (!thumbResult.error && thumbResult.data) {
+            uploadedImagePath = thumbResult.data.path
+            payload[ITEM_COLUMNS.IMAGE_URL] = thumbResult.data.publicUrl
+          }
+        }
+      } catch {
+        // Keep photo_url null rather than ever leaking the unblurred original
+      }
+    } else {
+      const uploadResult = await uploadItemImage(imageFile, {
+        bucket: options.bucket || ITEM_IMAGES_BUCKET,
+        userId: payload[ITEM_OWNER_COLUMN],
+        folder: payload.type.toLowerCase(),
+      })
+
+      if (uploadResult.error) {
+        return { data: null, error: uploadResult.error }
+      }
+
+      uploadedImagePath = uploadResult.data.path
+      payload[ITEM_COLUMNS.IMAGE_URL] = uploadResult.data.publicUrl
     }
-
-    uploadedImagePath = uploadResult.data.path
-    payload[ITEM_COLUMNS.IMAGE_URL] = uploadResult.data.publicUrl
   }
 
   try {
@@ -719,6 +758,11 @@ export async function createItem(itemData, reporterIdOrOptions = {}) {
           bucket: options.bucket || ITEM_IMAGES_BUCKET,
         })
       }
+      if (uploadedOriginalPath) {
+        await deleteItemImage(uploadedOriginalPath, {
+          bucket: FOUND_ORIGINALS_BUCKET,
+        })
+      }
       return {
         data: null,
         error: toServiceError(error, 'Failed to create item report.'),
@@ -730,6 +774,11 @@ export async function createItem(itemData, reporterIdOrOptions = {}) {
     if (uploadedImagePath) {
       await deleteItemImage(uploadedImagePath, {
         bucket: options.bucket || ITEM_IMAGES_BUCKET,
+      })
+    }
+    if (uploadedOriginalPath) {
+      await deleteItemImage(uploadedOriginalPath, {
+        bucket: FOUND_ORIGINALS_BUCKET,
       })
     }
     return {

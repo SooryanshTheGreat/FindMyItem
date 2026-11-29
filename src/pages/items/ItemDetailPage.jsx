@@ -24,6 +24,7 @@ import {
   updateItemStatus,
 } from '../../services/itemService.js'
 import { updateRewardStatus } from '../../services/recognitionService.js'
+import { api } from '../../lib/api.js'
 import { shareOrDownloadCard } from '../../utils/shareCardCanvas.js'
 import {
   ITEM_COLUMNS,
@@ -65,6 +66,7 @@ export function ItemDetailPage() {
   const { user, role } = useAuth()
 
   const [item, setItem] = useState(null)
+  const [signedPhotoUrl, setSignedPhotoUrl] = useState('')
   const [privateDetails, setPrivateDetails] = useState(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -123,7 +125,18 @@ export function ItemDetailPage() {
     }
 
     setItem(data)
+    setSignedPhotoUrl('')
     setLoading(false)
+
+    // Load sharp 60s signed original only if authorized (reporter, staff, or active reveal)
+    if (user?.id && data.type === ITEM_TYPES.FOUND) {
+      api.get(`/items/${data.id}/photo-url`).then((photoRes) => {
+        if (reqId !== requestIdRef.current) return
+        if (photoRes.success && photoRes.data?.url) {
+          setSignedPhotoUrl(photoRes.data.url)
+        }
+      })
+    }
 
     // Only load private verification details for the reporter or Custodian/Admin
     if (user?.id) {
@@ -268,7 +281,8 @@ export function ItemDetailPage() {
     item.type === ITEM_TYPES.LOST &&
     (isReporter || isStaff) &&
     normalizedStatus === ITEM_STATUSES.REPORTED
-  const imageSrc = item[ITEM_COLUMNS.IMAGE_URL] || item.image_url
+  const imageSrc = signedPhotoUrl || item[ITEM_COLUMNS.IMAGE_URL] || item.image_url
+  const showPrivacyLabel = item.type === ITEM_TYPES.FOUND && !signedPhotoUrl && Boolean(imageSrc)
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-8">
@@ -287,14 +301,12 @@ export function ItemDetailPage() {
                 <img
                   src={imageSrc}
                   alt={item.title}
-                  className={`h-full max-h-96 w-full object-cover ${
-                    isStaff ? '' : 'blur-[5px] scale-105'
-                  }`}
+                  className="h-full max-h-96 w-full object-cover"
                 />
-                {!isStaff && (
+                {showPrivacyLabel && (
                   <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-[#132A2E]/80 text-[#FAF8F5] px-2.5 py-1 text-[11px] font-medium">
                     <EyeOff className="h-3 w-3" />
-                    Privacy blur
+                    Blurred preview
                   </span>
                 )}
               </>

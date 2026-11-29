@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, AlertCircle, RotateCcw, PackageOpen, Camera, EyeOff, MapPin, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
-import { useAuth } from '../../demo/demoAuth.js'
 import { getItems } from '../../services/itemService.js'
-import { ITEM_COLUMNS, ITEM_TYPES, ROLES, normalizeEnum } from '../../utils/dbContract.js'
+import { ITEM_COLUMNS, ITEM_TYPES } from '../../utils/dbContract.js'
 import { Button } from '../common/Button'
 import { Card } from '../common/Card'
 import { StatusBadge } from '../common/StatusBadge'
@@ -54,9 +53,6 @@ const CATEGORIES = [
  */
 export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
   const navigate = useNavigate()
-  const { role } = useAuth()
-  const normalizedRole = normalizeEnum(role, ROLES)
-  const isStaff = normalizedRole === ROLES.ADMIN || normalizedRole === ROLES.CUSTODIAN
   const [searchText, setSearchText] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [filters, setFilters] = useState(INITIAL_FILTERS)
@@ -334,9 +330,7 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
                       <img
                         src={photo}
                         alt={item.title}
-                        className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${
-                          isStaff ? '' : 'blur-[5px] scale-105'
-                        }`}
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-[#516266] dark:text-[#9BA4AC]">

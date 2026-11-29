@@ -175,9 +175,11 @@ export const ROLES = Object.freeze({
  */
 export const STORAGE_BUCKETS = Object.freeze({
   ITEM_IMAGES: 'item-images',
+  FOUND_ORIGINALS: 'found-item-originals',
 })
 
 export const ITEM_IMAGES_BUCKET = STORAGE_BUCKETS.ITEM_IMAGES
+export const FOUND_ORIGINALS_BUCKET = STORAGE_BUCKETS.FOUND_ORIGINALS
 
 /* -------------------------------------------------------------------------- */
 /* Normalizers                                                                 */

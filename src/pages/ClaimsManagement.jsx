@@ -20,6 +20,7 @@ export default function ClaimsManagement() {
   const [issuedOtp, setIssuedOtp] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [revealing, setRevealing] = useState(false)
 
   const loadClaims = useCallback(async () => {
     setLoading(true)
@@ -118,6 +119,19 @@ export default function ClaimsManagement() {
       </Button>
     ),
   }))
+
+  const handleRevealPhoto = async () => {
+    if (!selectedId || revealing) return
+    setRevealing(true)
+    const res = await api.post(`/admin/claims/${selectedId}/reveal-photo`, {})
+    setRevealing(false)
+    if (!res.success) {
+      toast.error(res.error || 'Could not reveal photo to claimant.')
+      return
+    }
+    toast.success('Photo revealed to claimant for 24 hours')
+    await openVerificationPanel(selectedId, { preserveOtp: true })
+  }
 
   return (
     <AdminLayout>
@@ -272,21 +286,91 @@ export default function ClaimsManagement() {
           </div>
 
           <div className="mt-4 space-y-3">
+            {detail.claim.claim_status === 'pending' && detail.claim.item?.type === 'found' && (
+              <div className="rounded-xl border border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#121518] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 text-xs">
+                  <p className="font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+                    Controlled Photo Reveal
+                  </p>
+                  {(() => {
+                    const reveal = detail.photo_reveal
+                    const minScore = detail.revealMinScore ?? 50
+                    const score = Number(detail.verification?.evaluation?.matchScore ?? 0)
+                    if (reveal) {
+                      const statusText =
+                        reveal.claimant_response === 'confirmed'
+                          ? 'Confirmed by claimant'
+                          : reveal.claimant_response === 'denied'
+                            ? 'Denied by claimant'
+                            : 'Waiting for claimant response'
+                      return (
+                        <p className="text-[#516266] dark:text-[#9BA4AC]">
+                          Status: <strong>{statusText}</strong> (expires{' '}
+                          {new Date(reveal.expires_at).toLocaleString()})
+                        </p>
+                      )
+                    }
+                    if (score < minScore) {
+                      return (
+                        <p className="text-amber-700 dark:text-amber-300">
+                          Disabled: ownership score ({score}%) is below the {minScore}% threshold.
+                        </p>
+                      )
+                    }
+                    return (
+                      <p className="text-[#516266] dark:text-[#9BA4AC]">
+                        Score meets {minScore}% threshold. You may reveal the original photo for 24h.
+                      </p>
+                    )
+                  })()}
+                </div>
+
+                {!detail.photo_reveal && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      revealing ||
+                      Number(detail.verification?.evaluation?.matchScore ?? 0) <
+                        (detail.revealMinScore ?? 50)
+                    }
+                    onClick={handleRevealPhoto}
+                  >
+                    {revealing ? 'Revealing...' : 'Reveal photo to claimant'}
+                  </Button>
+                )}
+              </div>
+            )}
+
             <Input
               label="Reviewer Remarks (required for rejection)"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               placeholder="Reason or desk verification notes"
             />
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               {detail.claim.claim_status === 'pending' && (
                 <>
-                  <Button disabled={busy} onClick={() => handleReview('approve')}>
-                    Approve & Issue OTP
+                  <Button
+                    disabled={
+                      busy ||
+                      Boolean(
+                        detail.photo_reveal &&
+                          detail.photo_reveal.claimant_response !== 'confirmed'
+                      )
+                    }
+                    onClick={() => handleReview('approve')}
+                  >
+                    Approve &amp; Issue OTP
                   </Button>
                   <Button disabled={busy} variant="danger" onClick={() => handleReview('reject')}>
                     Reject Claim
                   </Button>
+                  {detail.photo_reveal && detail.photo_reveal.claimant_response !== 'confirmed' && (
+                    <span className="text-xs text-amber-700 dark:text-amber-300">
+                      Approve disabled until claimant confirms the revealed photo.
+                    </span>
+                  )}
                 </>
               )}
               {detail.claim.claim_status === 'admin_review' && (
