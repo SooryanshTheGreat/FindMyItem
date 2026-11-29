@@ -125,6 +125,31 @@ function requireRole(allowedRoles) {
 }
 
 export const app = express()
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://sooryanshthegreat.github.io',
+  'http://localhost:5173',
+  'http://localhost:4173',
+]
+const extraOrigins = String(process.env.CORS_ORIGIN || process.env.FRONTEND_ORIGIN || '')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean)
+const ALLOWED_ORIGINS = new Set([...DEFAULT_ALLOWED_ORIGINS, ...extraOrigins])
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Vary', 'Origin')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  }
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end()
+  }
+  return next()
+})
+
 app.use(express.json({ limit: '256kb' }))
 
 app.get('/api/health', (_req, res) => {

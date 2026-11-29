@@ -28,7 +28,7 @@
 ## Person 5: Integration & Handover
 - [ ] Implement Handover verification logic.
 - [ ] Setup Routing and Protected Routes.
-- [ ] Final testing and Vercel deployment.
+- [ ] Final testing and GitHub Pages + backend deployment.
 - [ ] Seed demo data.
 
 ## Branching Strategy

@@ -113,7 +113,7 @@ export default function Navbar() {
             className="flex items-center gap-2.5 shrink-0 group"
           >
             <img
-              src="/logo.jpg"
+              src={`${import.meta.env.BASE_URL}logo.png`}
               alt="Find MY Item logo"
               className="h-9 w-9 rounded-xl object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700 shadow-sm"
             />

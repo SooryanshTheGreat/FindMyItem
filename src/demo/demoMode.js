@@ -1,32 +1,13 @@
-/**
- * Demo-mode switch.
- *
- * Demo mode is active when either:
- *  - `VITE_DEMO_MODE === 'true'`, or
- *  - the Supabase env vars are missing (a fresh checkout with no `.env`).
- *
- * It is deliberately OFF under Vitest (`MODE === 'test'`) so the existing
- * Supabase-mocked tests keep exercising the real service code paths.
- *
- * Values used by the demo store match the canonical `supabase/schema.sql`
- * (`created_by`, lowercase enums) — no contract guessing.
- */
-
-const env = import.meta.env || {}
+const env = import.meta.env || {};
 
 /**
- * @type {boolean}
+ * Demo mode is ONLY active when explicitly enabled via VITE_DEMO_MODE.
+ * It is OFF under Vitest and when Supabase env vars are missing.
  */
-export const DEMO_MODE =
-  env.VITE_DEMO_MODE === 'true' ||
-  (env.MODE !== 'test' &&
-    (!env.VITE_SUPABASE_URL || !env.VITE_SUPABASE_ANON_KEY))
+export const DEMO_MODE = env.VITE_DEMO_MODE === 'true';
 
-/**
- * @returns {boolean}
- */
 export function isDemoMode() {
-  return DEMO_MODE
+  return DEMO_MODE;
 }
 
-export default DEMO_MODE
+export default DEMO_MODE;

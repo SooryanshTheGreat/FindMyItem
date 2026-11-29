@@ -16,6 +16,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    base: '/FindMyItem/',
     plugins: [react()],
     define,
     server: {

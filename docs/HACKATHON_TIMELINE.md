@@ -36,7 +36,7 @@
 ### Phase 6: Handover & Polish (Hours 9-10)
 - [x] Handover code generation/verification
 - [x] End-to-end flow testing
-- [x] Deployment to Vercel
+- [x] Deployment to GitHub Pages (frontend) + separate Express API hosting configuration
 - [x] Demo data seeding
 - [x] Final presentation prep
 

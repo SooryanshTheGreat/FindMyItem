@@ -1,7 +1,6 @@
 # 3-Minute Demo Script
 
-**This runs in demo mode on sample data.** No Supabase project, no network calls, no
-sign-in. Everything is served from an in-memory store seeded with 12 campus items
+**This script describes the optional, opt-in demo mode (`VITE_DEMO_MODE=true`).** By default, FindMyItem runs against a real Supabase project and Express backend; demo mode is **off** unless explicitly enabled. When `VITE_DEMO_MODE=true`, everything is served from an in-memory store seeded with 12 campus items
 (6 LOST, 6 FOUND) and the matching runs through the **real**
 `src/utils/matchingAlgorithm.js` — the same weights and vetoes the live app uses.
 A page reload resets the store to the seed, so the demo can be re-run instantly.

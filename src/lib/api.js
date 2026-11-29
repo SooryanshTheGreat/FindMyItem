@@ -1,6 +1,22 @@
 import { supabase } from './supabase'
 
 const REQUEST_TIMEOUT_MS = 12000
+const RAW_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '')
+
+/**
+ * Resolves the target URL for an Express API route.
+ * - Local dev (VITE_API_BASE_URL unset): `/api/...` via Vite dev proxy.
+ * - Production (VITE_API_BASE_URL set): `<origin>/api/...` on the hosted backend.
+ */
+export function buildApiUrl(path) {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  if (!RAW_API_BASE_URL) {
+    return `/api${normalizedPath}`
+  }
+  return RAW_API_BASE_URL.endsWith('/api')
+    ? `${RAW_API_BASE_URL}${normalizedPath}`
+    : `${RAW_API_BASE_URL}/api${normalizedPath}`
+}
 
 /**
  * Authenticated fetch wrapper for Member 3 Express API routes (`/api/...`).
@@ -27,7 +43,7 @@ export async function apiRequest(path, options = {}) {
       headers.Authorization = `Bearer ${accessToken}`
     }
 
-    const res = await fetch(`/api${path}`, {
+    const res = await fetch(buildApiUrl(path), {
       ...options,
       headers,
       signal: options.signal || controller.signal,

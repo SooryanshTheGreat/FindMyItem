@@ -41,7 +41,7 @@ export default function MemberDashboard() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <img
-            src="/logo.jpg"
+            src={`${import.meta.env.BASE_URL}logo.png`}
             alt="Find MY Item logo"
             className="h-10 w-10 rounded-xl object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700 shadow-sm"
           />

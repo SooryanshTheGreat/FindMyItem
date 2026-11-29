@@ -1,80 +1,75 @@
 # FindMyItem — Supabase Setup Guide
 
-Follow these steps once, on the shared Supabase project. Estimated time:
-~15 minutes.
+Follow these steps to configure Supabase for local development and GitHub Pages production deployment.
 
-## 1. Create the project
+---
 
-1. Supabase → New project → give it a name, set a **strong database
-   password**, pick the region closest to campus.
-2. Wait for provisioning (1–2 min).
+## 1. Create the Supabase Project
 
-## 2. Apply the schema and seed
+1. In Supabase Dashboard → **New project**, choose a name, strong database password, and region.
+2. Wait for provisioning to complete.
 
-1. SQL Editor → New query → paste the entire contents of
-   `supabase/schema.sql` → **Run**.
-2. Repeat with `supabase/seed.sql` (order matters: schema first).
-3. Spot check: Tables should show `profiles, items, matches, claims,
-   handovers, audit_logs`; Functions show `is_admin, is_staff,
-   set_user_role, verify_handover_code, record_audit`; Views show
-   `items_public_view, profiles_public_view, handovers_mine`.
+---
 
-If the project is created with the new template, `pgcrypto` may already be
-enabled; `seed.sql` handles both cases.
+## 2. Apply Schema, Migrations, and Seed Data
 
-## 3. Authentication settings
+You can apply SQL either via `npm` scripts (using `DATABASE_URL` in `.env.local`) or the Supabase SQL Editor:
 
-Authentication → Providers → **Email**:
-- Enable **Email**.
-- Decide about **"Confirm email"**: for the hackathon demo, keep it
-  OFF so sign-ups work instantly. (Seed users already have
-  `email_confirmed_at` set, so it works either way.)
-- "Disable signup" must stay **off** (Member demo).
-
-Authentication → URL Configuration:
-- **Site URL**: `http://localhost:5173` (dev) — add the Vercel URL
-  (`https://<your-app>.vercel.app`) as well.
-- **Redirect URLs**: add the same URLs. The password-reset flow
-  (`resetPassword`) redirects back to `window.location.origin`, which
-  only works if that origin is registered here.
-
-## 4. Environment variables (frontend)
-
-Project settings → API:
-- **Project URL** → `VITE_SUPABASE_URL`
-- **anon / public** key → `VITE_SUPABASE_ANON_KEY`
-
-Locally:
+### Option A: Using Project Scripts (Recommended)
+Ensure `DATABASE_URL` is set in `.env.local`, then run:
+```bash
+npm run db:schema
+npm run db:migrate
+npm run db:test
 ```
-copy .env.example .env
-# edit .env and paste the two values
+Optionally seed sample users and items:
+```bash
+npm run seed:demo
 ```
-Deployed (Vercel → Settings → Environment Variables): set the same two
-variables. `.env` is git-ignored and must never be committed.
 
-> **The service-role key never enters this repository and never enters the
-> browser.** Sensitive operations run inside Postgres as trusted
-> `SECURITY DEFINER` functions (see `docs/DATABASE.md`), or in Edge
-> Functions later if needed.
+### Option B: Using Supabase SQL Editor
+Run these files in exact order:
+1. `supabase/schema.sql`
+2. `supabase/migrations/20261129090000_member3_enum_values.sql`
+3. `supabase/migrations/20261129090500_member3_canonical_alignment.sql`
+4. Optional sample data: `supabase/seed.sql` (creates 5 accounts with password `demo1234`: `ava.member@findmyitem.demo`, `custodian@findmyitem.demo`, `admin@findmyitem.demo`, `dev.student@findmyitem.demo`, `ezra.student@findmyitem.demo`)
 
-## 5. Verify the foundation
+---
 
-Run `npm run dev` and:
-1. Sign up → a row appears in `profiles` with role `member`
-   (auto-trigger `handle_new_user`).
-2. Sign in with `admin@findmyitem.demo` / `demo1234`.
-3. SQL Editor → `select id, email, role from profiles;` → all 5 seed
-   accounts exist with the right roles.
-4. As a **member** in the dashboard SQL editor:
-   `select * from public.items_public_view;` works, and
-   `select hidden_details from public.items;` returns nothing for
-   non-owner rows (RLS).
+## 3. Authentication Settings
 
-## 6. Local development alternative (optional)
+In **Authentication → Providers → Email**:
+- Ensure **Email** provider is enabled and **Disable signup** is off.
+- Configure **Confirm email** as desired for your environment.
 
-`supabase init && supabase start`, then `supabase db reset` applies
-`supabase/schema.sql` + `supabase/seed.sql` to local Postgres, and
-`npm run dev` with `VITE_SUPABASE_URL=http://localhost:54321` (local
-REST) / the local anon key works too. Recommended only if the team is
-comfortable with the Supabase CLI; the cloud project above is the demo
-environment.
+In **Authentication → URL Configuration**:
+- **Site URL**:
+  - Production: `https://sooryanshthegreat.github.io/FindMyItem/`
+  - Local Dev: `http://localhost:5173/FindMyItem/`
+- **Redirect URLs**: Add all of:
+  - `https://sooryanshthegreat.github.io/FindMyItem/**`
+  - `http://localhost:5173/FindMyItem/**`
+  - `http://localhost:4173/FindMyItem/**`
+
+---
+
+## 4. Environment Variables
+
+From **Project Settings → API**:
+- **Project URL** → `VITE_SUPABASE_URL` (frontend) and `SUPABASE_URL` (backend)
+- **anon / public** key → `VITE_SUPABASE_ANON_KEY` (frontend) and `SUPABASE_ANON_KEY` (backend)
+- **service_role** key → `SUPABASE_SERVICE_ROLE_KEY` (**backend `.env.local` only — never in frontend or GitHub Pages**)
+
+### Local Setup
+```bash
+cp .env.example .env
+cp .env.example .env.local
+```
+Fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env`, and backend secrets (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `HANDOVER_OTP_PEPPER`, `DATABASE_URL`) in `.env.local`.
+
+### Production (GitHub Pages)
+In GitHub Repository → **Settings → Secrets and variables → Actions**, add:
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_ANON_KEY`
+
+> **Never** put `SUPABASE_SERVICE_ROLE_KEY` or `HANDOVER_OTP_PEPPER` in `.env` or any `VITE_*` variable.
