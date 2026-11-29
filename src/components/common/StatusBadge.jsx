@@ -29,15 +29,32 @@ export const StatusBadge = ({ status, className }) => {
     DISPOSED: 'disposed',
   }
 
+  const statusLabels = {
+    reported: 'Reported',
+    in_custody: 'In Custody',
+    in_stock: 'In Stock',
+    claimed: 'Claimed',
+    returned: 'Returned',
+    disposed: 'Disposed',
+    transferred: 'Transferred',
+    pending: 'Pending',
+    approved: 'Approved',
+    admin_review: 'Admin Review',
+    completed: 'Completed',
+    rejected: 'Rejected',
+    expired: 'Expired',
+  }
+
   const resolvedStatus = statusMap[status] || status
+  const label = statusLabels[resolvedStatus] || String(resolvedStatus || 'Unknown').replace(/_/g, ' ')
 
   return (
     <span className={cn(
-      'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
-      statusStyles[resolvedStatus] || 'bg-slate-100 text-slate-800',
+      'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize',
+      statusStyles[resolvedStatus] || 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200',
       className
     )}>
-      {resolvedStatus}
+      {label}
     </span>
   )
 }

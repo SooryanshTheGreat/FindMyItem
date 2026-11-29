@@ -4,35 +4,37 @@
 
 :root {
   color-scheme: light;
-  --background: #f8fafc;
-  --foreground: #1e293b;
+  --background: #faf8f5;
+  --foreground: #132a2e;
   --card: #ffffff;
-  --card-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --border: #e2e8f0;
-  --input: #cbd5e1;
-  --primary: #4f46e5;
+  --card-foreground: #132a2e;
+  --muted: #f2ede4;
+  --muted-foreground: #516266;
+  --border: #e7e1d8;
+  --input: #d6cfc4;
+  --primary: #0f4c5c;
   --primary-foreground: #ffffff;
+  --accent: #d96b27;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0b1120;
-  --foreground: #f1f5f9;
-  --card: #151e30;
-  --card-foreground: #f1f5f9;
-  --muted: #1e293b;
-  --muted-foreground: #94a3b8;
-  --border: #1e293b;
-  --input: #334155;
-  --primary: #6366f1;
-  --primary-foreground: #ffffff;
+  --background: #121518;
+  --foreground: #f3efea;
+  --card: #1a1e23;
+  --card-foreground: #f3efea;
+  --muted: #22272e;
+  --muted-foreground: #9ba4ac;
+  --border: #2a3038;
+  --input: #363d47;
+  --primary: #3d9a9e;
+  --primary-foreground: #0b1114;
+  --accent: #e88a56;
 }
 
 @layer base {
   html {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     background-color: var(--background);
     color: var(--foreground);
   }
@@ -42,4 +44,33 @@
     color: var(--foreground);
     @apply transition-colors duration-200;
   }
+
+  h1,
+  h2,
+  .font-display {
+    font-family: 'Fraunces', Georgia, serif;
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hover-lift {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hover-lift:hover {
+  transform: translateY(-3px);
 }

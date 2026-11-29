@@ -1,253 +1,386 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  AlertCircle,
   ArrowRight,
-  Bell,
-  CheckCircle2,
+  Camera,
   EyeOff,
-  FileSearch,
-  Layers,
-  Lock,
-  Search,
+  MapPin,
+  PackageSearch,
+  RefreshCw,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react'
+import { useAuth } from '../contexts/AuthContext'
+import { getFoundItems, getItems } from '../services/itemService.js'
+import { computeBadges, getLeaderboard, getMyPointsEvents } from '../services/recognitionService.js'
+import { ITEM_COLUMNS, ITEM_STATUSES } from '../utils/dbContract.js'
+import { StatusBadge } from '../components/common/StatusBadge'
+import { CollectorCard } from '../components/common/CollectorCard'
 
-const DEMO_STATS = [
-  { label: 'Total Lost Reports', value: '142', detail: 'Campus-wide submissions' },
-  { label: 'Total Found Reports', value: '118', detail: 'Logged at desks & finders' },
-  { label: 'Items Returned', value: '89', detail: 'Verified OTP handovers' },
-  { label: 'Successful Matches', value: '94%', detail: 'High-confidence pairing' },
-]
+function formatRelativeTime(dateInput) {
+  if (!dateInput) return 'Recently'
+  const ts = new Date(dateInput).getTime()
+  if (Number.isNaN(ts)) return 'Recently'
+  const diffMins = Math.max(0, Math.floor((Date.now() - ts) / 60000))
+  if (diffMins < 1) return 'Just now'
+  if (diffMins < 60) return `${diffMins}m ago`
+  const diffHrs = Math.floor(diffMins / 60)
+  if (diffHrs < 24) return `${diffHrs}h ago`
+  const diffDays = Math.floor(diffHrs / 24)
+  if (diffDays < 30) return `${diffDays}d ago`
+  return new Date(ts).toLocaleDateString()
+}
 
-const STEPS = [
+const HOW_IT_WORKS = [
   {
     step: '01',
-    title: 'Report',
-    desc: 'Submit lost or found item details with optional hidden ownership clues.',
-    icon: Layers,
+    title: 'Post what you lost or found',
+    body: 'Add a photo, where you saw it, and a private detail only the real owner would know.',
   },
   {
     step: '02',
-    title: 'Discover',
-    desc: 'Browse and filter reported belongings by category, campus spot, and date.',
-    icon: Search,
+    title: 'Review private matches',
+    body: 'We compare category, colour, place, and time, then ask claimants to answer your private check.',
   },
   {
     step: '03',
-    title: 'Match',
-    desc: 'Receive ranked match suggestions with transparent confidence scores.',
-    icon: Sparkles,
-  },
-  {
-    step: '04',
-    title: 'Recover',
-    desc: 'Verify ownership with staff and collect your item using a one-time OTP.',
-    icon: CheckCircle2,
-  },
-]
-
-const FEATURES = [
-  {
-    title: 'Smart Matching',
-    desc: 'Weighted scoring across category, title, colour, location, and date.',
-    icon: Sparkles,
-  },
-  {
-    title: 'Secure Claims',
-    desc: 'Hidden verification answers are never exposed publicly or to other users.',
-    icon: Lock,
-  },
-  {
-    title: 'Verified Users',
-    desc: 'Role-based access separates members, desk custodians, and admins.',
-    icon: ShieldCheck,
-  },
-  {
-    title: 'Real-Time Notifications',
-    desc: 'Track claim approvals, rejections, and handover readiness immediately.',
-    icon: Bell,
-  },
-  {
-    title: 'Privacy Protection',
-    desc: 'Sensitive documents and private details remain masked in public listings.',
-    icon: EyeOff,
-  },
-  {
-    title: 'Transparent Item Tracking',
-    desc: 'Every approval, OTP attempt, and status change is recorded in audit logs.',
-    icon: FileSearch,
+    title: 'Meet for verified handover',
+    body: 'Once a claim is approved, the desk verifies a one-time OTP in person before handing the item over.',
   },
 ]
 
 export default function LandingPage() {
+  const { user, profile } = useAuth()
+  const [recentFound, setRecentFound] = useState([])
+  const [returnedCount, setReturnedCount] = useState(0)
+  const [myEvents, setMyEvents] = useState([])
+  const [topFinder, setTopFinder] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const loadHomeData = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    const [foundRes, returnedRes, lbRes, evRes] = await Promise.all([
+      getFoundItems({ pageSize: 6, sortBy: ITEM_COLUMNS.CREATED_AT, sortOrder: 'desc' }),
+      getItems({ status: ITEM_STATUSES.RETURNED, pageSize: 50 }),
+      getLeaderboard('all'),
+      user ? getMyPointsEvents() : Promise.resolve({ data: [], error: null }),
+    ])
+
+    if (foundRes.error) {
+      setError(foundRes.error.message || 'Could not load recently found items.')
+      setRecentFound([])
+    } else {
+      setRecentFound(foundRes.data || [])
+    }
+
+    if (!returnedRes.error) {
+      setReturnedCount(returnedRes.count ?? (returnedRes.data || []).length)
+    }
+    if (!lbRes.error && Array.isArray(lbRes.data) && lbRes.data.length > 0) {
+      setTopFinder(lbRes.data[0])
+    }
+    if (!evRes.error) {
+      setMyEvents(evRes.data || [])
+    }
+    setLoading(false)
+  }, [user])
+
+  useEffect(() => {
+    loadHomeData()
+  }, [loadHomeData])
+
+  const cardStats = useMemo(() => {
+    if (user) {
+      const points = myEvents.reduce((sum, ev) => sum + (Number(ev.points) || 0), 0)
+      const returnsCount = myEvents.filter(
+        (ev) => ev.reason === 'handover_verified' && !ev.revoked_at
+      ).length
+      const holderName =
+        String(profile?.full_name || user?.user_metadata?.full_name || '').trim() || 'Campus Finder'
+      return {
+        holderName,
+        points,
+        returnsCount,
+        badges: computeBadges(returnsCount),
+      }
+    }
+
+    if (topFinder) {
+      return {
+        holderName: `${topFinder.display_name} (#1 Finder)`,
+        points: Number(topFinder.points) || 0,
+        returnsCount: Number(topFinder.returns_count) || 0,
+        badges: topFinder.badges || [],
+      }
+    }
+
+    return {
+      holderName: 'Campus Finder',
+      points: 0,
+      returnsCount: 0,
+      badges: [],
+    }
+  }, [user, myEvents, profile?.full_name, topFinder])
+
   return (
-    <div className="space-y-16 pb-16">
-      {/* Hero */}
-      <section className="relative overflow-hidden border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
+    <div className="space-y-20 pb-20">
+      {/* Hero — Left-aligned, warm editorial whitespace */}
+      <section className="border-b border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#121518]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
           <div className="grid lg:grid-cols-12 gap-10 items-center">
-            <div className="lg:col-span-7 space-y-6">
-              <span className="inline-flex items-center gap-2 rounded-full border border-primary-200 dark:border-primary-800 bg-primary-50 dark:bg-primary-950/60 px-3.5 py-1 text-xs font-semibold text-primary-700 dark:text-primary-300">
-                <Sparkles className="h-3.5 w-3.5" />
-                Campus Lost-and-Found Platform
-              </span>
-              <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-                Lost Something on Campus?
-              </h1>
-              <p className="text-lg text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-                A smarter way to reconnect lost belongings with their rightful owners. Report,
-                discover, match, and recover — all in one place.
+            <div className="lg:col-span-7 space-y-6 animate-fade-up">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-500">
+                Campus Lost &amp; Found Desk
               </p>
+              <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight text-[#132A2E] dark:text-[#F3EFEA] leading-[1.08]">
+                Lost something on campus? Let&apos;s bring it back.
+              </h1>
+              <p className="text-base sm:text-lg text-[#516266] dark:text-[#9BA4AC] max-w-2xl leading-relaxed">
+                Post a missing item or log something you picked up in a lecture hall. Photos stay
+                privacy-blurred until ownership is checked at the desk.
+              </p>
+
               <div className="flex flex-wrap gap-3 pt-2">
                 <Link
                   to="/report-lost"
-                  className="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-primary-700 transition-all hover:-translate-y-0.5"
+                  className="inline-flex items-center gap-2.5 rounded-xl bg-primary-600 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-primary-700 transition-all hover:-translate-y-0.5"
                 >
-                  Report Lost Item
+                  I lost something
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link
                   to="/report-found"
-                  className="inline-flex items-center gap-2 rounded-xl bg-accent-500 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-accent-600 transition-all hover:-translate-y-0.5"
+                  className="inline-flex items-center gap-2.5 rounded-xl bg-accent-500 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-accent-600 transition-all hover:-translate-y-0.5"
                 >
-                  Report Found Item
+                  I found something
+                  <Camera className="h-4 w-4" />
                 </Link>
                 <Link
                   to="/browse"
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#151E30] px-5 py-3 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#D6CFC4] dark:border-[#363D47] bg-white dark:bg-[#1A1E23] px-5 py-3.5 text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
                 >
-                  Browse Items
+                  Browse all items
                 </Link>
               </div>
             </div>
 
-            {/* Minimalist SaaS Visual Card */}
-            <div className="lg:col-span-5">
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#151E30] p-6 shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Live Recovery Flow
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-900/50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                    92% Match
-                  </span>
+            <div className="lg:col-span-5 animate-fade-up">
+              <div className="hover-lift rounded-3xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-6 shadow-sm space-y-5">
+                <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#E7E1D8] dark:border-[#2A3038]">
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={`${import.meta.env.BASE_URL}logo.png`}
+                      alt="Find MY Item logo"
+                      className="h-11 w-11 rounded-xl object-contain bg-white p-0.5 border border-[#E7E1D8] dark:border-[#2A3038]"
+                    />
+                    <div>
+                      <p className="font-display text-base font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+                        Verified Campus Desk
+                      </p>
+                      <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">
+                        OTP-protected handovers
+                      </p>
+                    </div>
+                  </div>
+                  <ShieldCheck className="h-5 w-5 text-primary-600 dark:text-primary-400" />
                 </div>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/70 p-4 space-y-2">
-                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Black Wireless Earbuds
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Library · Electronics · Matched with Shelf-A1 Custody
-                  </p>
-                  <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                    <div className="h-full w-[92%] rounded-full bg-accent-500" />
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#121518] border border-[#E7E1D8] dark:border-[#2A3038] p-4">
+                    <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">Recent found</p>
+                    <p className="font-display text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA] mt-1">
+                      {recentFound.length}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#121518] border border-[#E7E1D8] dark:border-[#2A3038] p-4">
+                    <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">Items returned</p>
+                    <p className="font-display text-3xl font-semibold text-accent-500 mt-1">
+                      {returnedCount}
+                    </p>
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                  <div className="rounded-lg bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-2.5">
-                    <p className="font-semibold text-primary-600 dark:text-primary-400">1. Claim</p>
-                    <p className="text-slate-500 dark:text-slate-400 mt-0.5">Hidden clue</p>
-                  </div>
-                  <div className="rounded-lg bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-2.5">
-                    <p className="font-semibold text-primary-600 dark:text-primary-400">2. Approve</p>
-                    <p className="text-slate-500 dark:text-slate-400 mt-0.5">6-digit OTP</p>
-                  </div>
-                  <div className="rounded-lg bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-2.5">
-                    <p className="font-semibold text-accent-500">3. Return</p>
-                    <p className="text-slate-500 dark:text-slate-400 mt-0.5">Audited</p>
-                  </div>
-                </div>
+
+                <Link
+                  to="/leaderboard"
+                  className="flex items-center justify-between rounded-xl bg-[#F2EDE4] dark:bg-[#22272E] px-4 py-3 text-xs font-semibold text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#E7E1D8] dark:hover:bg-[#2A3038] transition-colors"
+                >
+                  <span>View top campus finders &amp; badges</span>
+                  <ArrowRight className="h-4 w-4 text-accent-500" />
+                </Link>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Statistics */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Platform Impact</h2>
-          <span className="rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#151E30] px-3 py-1 text-xs font-medium text-slate-500 dark:text-slate-400">
-            Sample Campus Metrics (Demo)
-          </span>
+      {/* Recently Found Items — Photo-first with privacy blur */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+              Recently found around campus
+            </h2>
+            <p className="text-sm text-[#516266] dark:text-[#9BA4AC]">
+              Photos are softly blurred to keep identifying marks private. Open an item to claim it.
+            </p>
+          </div>
+          <Link
+            to="/browse"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+          >
+            See full feed
+            <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {DEMO_STATS.map((stat) => (
-            <div
-              key={stat.label}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#151E30] p-6 shadow-sm transition-transform hover:-translate-y-0.5"
-            >
-              <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {stat.label}
-              </p>
-              <p className="mt-2 text-3xl font-extrabold text-primary-600 dark:text-primary-400">
-                {stat.value}
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{stat.detail}</p>
+
+        {loading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="h-80 rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-[#F2EDE4]/70 dark:bg-[#1A1E23] animate-pulse"
+              />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="rounded-2xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold text-red-900 dark:text-red-200">
+                  Unable to load recently found items
+                </p>
+                <p className="text-xs text-red-700 dark:text-red-300 mt-0.5">{error}</p>
+              </div>
             </div>
-          ))}
-        </div>
+            <button
+              type="button"
+              onClick={loadHomeData}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-800 px-3.5 py-2 text-xs font-semibold text-red-800 dark:text-red-200 hover:bg-red-100 dark:hover:bg-red-900/40"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Try again
+            </button>
+          </div>
+        ) : recentFound.length === 0 ? (
+          <div className="rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-10 text-left space-y-3">
+            <PackageSearch className="h-7 w-7 text-[#516266] dark:text-[#9BA4AC]" />
+            <h3 className="text-base font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+              No found items logged yet
+            </h3>
+            <p className="text-sm text-[#516266] dark:text-[#9BA4AC] max-w-md">
+              Picked up keys, a charger, or a student ID? Log it here so the owner can verify and
+              pick it up.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {recentFound.map((item) => {
+              const photoUrl = item[ITEM_COLUMNS.IMAGE_URL] || item.image_url
+              const createdAt = item[ITEM_COLUMNS.CREATED_AT] || item[ITEM_COLUMNS.DATE_REPORTED]
+              return (
+                <article
+                  key={item.id}
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] shadow-sm hover:shadow-md transition-all duration-200 hover:-translate-y-0.5"
+                >
+                  <div className="relative h-52 w-full overflow-hidden bg-[#F2EDE4] dark:bg-[#22272E]">
+                    {photoUrl ? (
+                      <img
+                        src={photoUrl}
+                        alt={item.title}
+                        className="h-full w-full object-cover blur-md scale-110 transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[#516266] dark:text-[#9BA4AC]">
+                        <Camera className="h-8 w-8 opacity-40" />
+                      </div>
+                    )}
+                    <div className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-[#132A2E]/80 text-[#FAF8F5] px-2.5 py-1 text-[11px] font-medium">
+                      <EyeOff className="h-3 w-3" />
+                      Privacy blur
+                    </div>
+                    <div className="absolute top-3 right-3">
+                      <StatusBadge status={String(item.status || 'reported').toLowerCase()} />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[#516266] dark:text-[#9BA4AC]">
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-accent-500" />
+                          {item.location || 'Campus desk'}
+                        </span>
+                        <span className="shrink-0">{formatRelativeTime(createdAt)}</span>
+                      </div>
+                      <h3 className="text-lg font-semibold text-[#132A2E] dark:text-[#F3EFEA] line-clamp-1">
+                        {item.title}
+                      </h3>
+                    </div>
+
+                    <Link
+                      to={`/item/${item.id}`}
+                      className="inline-flex w-full items-center justify-between rounded-xl border border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#22272E] px-4 py-2.5 text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA] hover:border-primary-500 hover:text-primary-700 dark:hover:text-primary-300 transition-colors"
+                    >
+                      Inspect item
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
       </section>
 
-      {/* How It Works */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        <div className="text-center max-w-2xl mx-auto">
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">How It Works</h2>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            Four clear steps from reporting a missing item to verified in-person handover.
-          </p>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {STEPS.map((item) => {
-            const Icon = item.icon
-            return (
-              <div
-                key={item.step}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#151E30] p-6 shadow-sm space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400">
-                    <Icon className="h-5 w-5" />
-                  </span>
-                  <span className="text-xs font-bold text-slate-400 dark:text-slate-500">
+      {/* How it works (3 steps, left-aligned) + Brag-worthy Share Card */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="grid lg:grid-cols-12 gap-8 items-start">
+          {/* 3-step How It Works */}
+          <div className="lg:col-span-7 space-y-6">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary-600 dark:text-primary-400">
+                How it works
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+                Three calm steps to a verified handover
+              </h2>
+            </div>
+
+            <div className="space-y-4">
+              {HOW_IT_WORKS.map((item) => (
+                <div
+                  key={item.step}
+                  className="flex gap-4 rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-5"
+                >
+                  <span className="font-display text-xl font-semibold text-accent-500 shrink-0 w-8">
                     {item.step}
                   </span>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+                      {item.title}
+                    </h3>
+                    <p className="text-sm text-[#516266] dark:text-[#9BA4AC] leading-relaxed">
+                      {item.body}
+                    </p>
+                  </div>
                 </div>
-                <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                  {item.title}
-                </h3>
-                <p className="text-sm text-slate-600 dark:text-slate-400">{item.desc}</p>
-              </div>
-            )
-          })}
-        </div>
-      </section>
+              ))}
+            </div>
+          </div>
 
-      {/* Features */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        <div className="text-center max-w-2xl mx-auto">
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-            Built for Campus Trust
-          </h2>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {FEATURES.map((feat) => {
-            const Icon = feat.icon
-            return (
-              <div
-                key={feat.title}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#151E30] p-6 shadow-sm space-y-2.5"
-              >
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent-50 dark:bg-emerald-950/50 text-accent-600 dark:text-emerald-400">
-                  <Icon className="h-4 w-4" />
-                </span>
-                <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                  {feat.title}
-                </h3>
-                <p className="text-sm text-slate-600 dark:text-slate-400">{feat.desc}</p>
-              </div>
-            )
-          })}
+          {/* Share Card (same CollectorCard component as Leaderboard) */}
+          <div className="lg:col-span-5">
+            <CollectorCard
+              holderName={cardStats.holderName}
+              points={cardStats.points}
+              returnsCount={cardStats.returnsCount}
+              badges={cardStats.badges}
+              shareUrl={`${window.location.origin}${import.meta.env.BASE_URL}leaderboard`}
+            />
+          </div>
         </div>
       </section>
     </div>

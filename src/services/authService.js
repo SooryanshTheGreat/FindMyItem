@@ -36,14 +36,72 @@ export const SAFE_PROFILE_FIELDS = ['full_name', 'student_id', 'phone', 'avatar_
  * the user clicks the confirmation link (session restored via
  * detectSessionInUrl in src/lib/supabase.js).
  */
-export async function signUp({ email, password, fullName = '' }) {
+function getAuthRedirectUrl() {
+  if (typeof window === 'undefined') return undefined
+  const base = import.meta.env?.BASE_URL || '/'
+  return `${window.location.origin}${base}`
+}
+
+export async function signUp({ email, password, fullName = '', studentId = '' }) {
+  const emailRedirectTo = getAuthRedirectUrl()
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { data: { full_name: fullName } },
+    options: {
+      ...(emailRedirectTo ? { emailRedirectTo } : {}),
+      data: {
+        full_name: fullName,
+        student_id: String(studentId || '').trim(),
+      },
+    },
   })
-  if (error) throw new AuthError('signUp', error)
+  if (error) {
+    if (/rate limit/i.test(error.message || '')) {
+      throw new AuthError(
+        'signUp',
+        new Error('Email rate limit reached. Wait a few minutes or configure Custom SMTP in Supabase.')
+      )
+    }
+    throw new AuthError('signUp', error)
+  }
+  if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    throw new AuthError(
+      'signUp',
+      new Error('An account with this email already exists. Please sign in or resend the confirmation link.')
+    )
+  }
   return data
+}
+
+/** Check if a Student/Staff Registration ID is available for a new account. */
+export async function checkRegistrationIdAvailable(studentId) {
+  const { data, error } = await supabase.rpc('check_registration_id_available', {
+    p_student_id: String(studentId || '').trim(),
+  })
+  if (error) throw new AuthError('checkRegistrationIdAvailable', error)
+  return Boolean(data)
+}
+
+/** Verify a 6-digit email OTP code after signup. */
+export async function verifySignupOtp({ email, token }) {
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: String(email || '').trim(),
+    token: String(token || '').trim(),
+    type: 'signup',
+  })
+  if (error) throw new AuthError('verifySignupOtp', error)
+  return data
+}
+
+/** Resend the signup confirmation link. */
+export async function resendSignupOtp(email) {
+  const emailRedirectTo = getAuthRedirectUrl()
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: String(email || '').trim(),
+    ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
+  })
+  if (error) throw new AuthError('resendSignupOtp', error)
 }
 
 /** Sign in with email + password. Returns `{ user, session }`. */

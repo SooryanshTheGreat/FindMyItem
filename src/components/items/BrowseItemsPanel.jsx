@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, AlertCircle, RotateCcw, PackageOpen } from 'lucide-react'
+import { Search, AlertCircle, RotateCcw, PackageOpen, Camera, EyeOff, MapPin, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import { getItems } from '../../services/itemService.js'
 import { ITEM_COLUMNS, ITEM_TYPES } from '../../utils/dbContract.js'
-import { formatDate } from '../../utils'
 import { Button } from '../common/Button'
 import { Card } from '../common/Card'
 import { StatusBadge } from '../common/StatusBadge'
+
+function formatRelativeTime(dateInput) {
+  if (!dateInput) return 'Recently'
+  const ts = new Date(dateInput).getTime()
+  if (Number.isNaN(ts)) return 'Recently'
+  const diffMins = Math.max(0, Math.floor((Date.now() - ts) / 60000))
+  if (diffMins < 1) return 'Just now'
+  if (diffMins < 60) return `${diffMins}m ago`
+  const diffHrs = Math.floor(diffMins / 60)
+  if (diffHrs < 24) return `${diffHrs}h ago`
+  const diffDays = Math.floor(diffHrs / 24)
+  if (diffDays < 30) return `${diffDays}d ago`
+  return new Date(ts).toLocaleDateString()
+}
 
 const INITIAL_FILTERS = {
   type: '',
@@ -49,6 +62,7 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
   const [totalCount, setTotalCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
+  const [showFiltersMobile, setShowFiltersMobile] = useState(false)
 
   const latestRequestIdRef = useRef(0)
 
@@ -118,19 +132,70 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
 
   return (
-    <div className="space-y-4">
-      <Card className="p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-          <div className="relative md:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400 dark:text-slate-500" />
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-fade-up">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+            Browse campus items
+          </h1>
+          <p className="text-sm text-[#516266] dark:text-[#9BA4AC]">
+            Scroll through reported belongings. Photos are softly blurred for privacy until verified.
+          </p>
+        </div>
+        {!loading && (
+          <span className="rounded-full border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] px-3 py-1 text-xs font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+            {totalCount} {totalCount === 1 ? 'item' : 'items'}
+          </span>
+        )}
+      </div>
+
+      {/* Quick category chips */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {['', 'Electronics', 'ID Cards', 'Keys', 'Bags', 'Wallets', 'Other'].map((cat) => {
+          const active = filters.category === cat
+          return (
+            <button
+              key={cat || 'all'}
+              type="button"
+              onClick={() => {
+                setFilters((prev) => ({ ...prev, category: cat }))
+                setPage(1)
+              }}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                active
+                  ? 'bg-primary-600 text-white'
+                  : 'border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] text-[#516266] dark:text-[#9BA4AC] hover:text-[#132A2E] dark:hover:text-[#F3EFEA]'
+              }`}
+            >
+              {cat || 'All categories'}
+            </button>
+          )
+        })}
+      </div>
+
+      <Card className="p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#516266] dark:text-[#9BA4AC]" />
             <input
               type="text"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               placeholder="Search title, description, brand, location..."
-              className="block w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/70 py-2 pl-9 pr-3 text-sm text-slate-900 dark:text-slate-100 shadow-sm placeholder-slate-400 dark:placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="block w-full rounded-xl border border-[#D6CFC4] dark:border-[#363D47] bg-[#FAF8F5] dark:bg-[#121518] py-2 pl-9 pr-3 text-sm text-[#132A2E] dark:text-[#F3EFEA] placeholder-[#516266]/70 dark:placeholder-[#9BA4AC]/70 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
+          <button
+            type="button"
+            onClick={() => setShowFiltersMobile((v) => !v)}
+            className="md:hidden inline-flex items-center gap-1.5 rounded-xl border border-[#D6CFC4] dark:border-[#363D47] bg-white dark:bg-[#1A1E23] px-3 py-2 text-xs font-semibold text-[#132A2E] dark:text-[#F3EFEA]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Filters
+          </button>
+        </div>
+
+        <div className={`${showFiltersMobile ? 'grid' : 'hidden'} md:grid grid-cols-1 gap-3 md:grid-cols-4`}>
 
           <select
             value={filters.type}
@@ -251,47 +316,65 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((item) => {
               const photo = item.photo_url || item.image_url
+              const createdAt = item[ITEM_COLUMNS.CREATED_AT] || item[ITEM_COLUMNS.DATE_REPORTED]
               return (
-                <Card key={item.id} className="flex flex-col justify-between gap-3 p-4 hover:border-primary-300 dark:hover:border-primary-700 transition-colors">
-                  <div className="space-y-2">
-                    {photo && (
+                <article
+                  key={item.id}
+                  className="group hover-lift flex flex-col overflow-hidden rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] shadow-sm hover:shadow-md"
+                >
+                  <div className="relative h-52 w-full overflow-hidden bg-[#F2EDE4] dark:bg-[#22272E]">
+                    {photo ? (
                       <img
                         src={photo}
                         alt={item.title}
-                        className="h-36 w-full rounded-lg object-cover bg-slate-100 dark:bg-slate-800"
+                        className="h-full w-full object-cover blur-md scale-110 transition-transform duration-300 group-hover:scale-105"
                       />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[#516266] dark:text-[#9BA4AC]">
+                        <Camera className="h-8 w-8 opacity-40" />
+                      </div>
                     )}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold uppercase tracking-wide text-primary-600 dark:text-primary-400">
-                        {item.type} · {item.category}
-                      </span>
+                    <div className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-[#132A2E]/80 text-[#FAF8F5] px-2.5 py-1 text-[11px] font-medium capitalize">
+                      <EyeOff className="h-3 w-3" />
+                      {item.type}
+                    </div>
+                    <div className="absolute top-3 right-3">
                       <StatusBadge status={(item.status || 'reported').toLowerCase()} />
                     </div>
-                    <h4 className="font-semibold text-slate-900 dark:text-white line-clamp-1">{item.title}</h4>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                      {item.description || 'No additional description provided.'}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {[item.brand, item.color, item.location].filter(Boolean).join(' · ') || 'Details N/A'}
-                    </p>
                   </div>
 
-                  <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-2">
-                    <span className="text-xs text-slate-400 dark:text-slate-500">
-                      {formatDate(item[ITEM_COLUMNS.DATE_REPORTED] || item[ITEM_COLUMNS.CREATED_AT])}
-                    </span>
+                  <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[#516266] dark:text-[#9BA4AC]">
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-accent-500" />
+                          {item.location || 'Campus'}
+                        </span>
+                        <span className="shrink-0">{formatRelativeTime(createdAt)}</span>
+                      </div>
+                      <h4 className="text-lg font-semibold text-[#132A2E] dark:text-[#F3EFEA] line-clamp-1">
+                        {item.title}
+                      </h4>
+                      {Number(item[ITEM_COLUMNS.REWARD_AMOUNT]) > 0 && (
+                        <p className="inline-block rounded-full bg-accent-50 dark:bg-accent-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-accent-700 dark:text-accent-400">
+                          Reward offered: Rs {item[ITEM_COLUMNS.REWARD_AMOUNT]}
+                        </p>
+                      )}
+                    </div>
+
                     <Button
                       variant="outline"
                       size="sm"
+                      className="w-full"
                       onClick={() => handleViewItem(item)}
                     >
-                      View Details
+                      Inspect item
                     </Button>
                   </div>
-                </Card>
+                </article>
               )
             })}
           </div>

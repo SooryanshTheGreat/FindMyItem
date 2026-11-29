@@ -32,12 +32,28 @@ export const useDebounce = (value, delay) => {
  */
 export const formatDate = (dateString) => {
   if (!dateString) return 'N/A'
-  const date = new Date(dateString)
-  const now = new Date()
-  const diffMs = now - date
+  const raw = String(dateString).trim()
+  // Date-only values (YYYY-MM-DD) have no time-of-day; render as calendar date, not relative hours.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, d] = raw.split('-').map(Number)
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    })
+  }
 
-  // Less than a minute
+  const date = new Date(raw)
+  if (Number.isNaN(date.getTime())) return 'N/A'
+  const now = new Date()
+  const diffMs = Math.max(0, now - date)
+
   if (diffMs < 60000) {
+    return 'Just now'
+  }
+
+  // Less than an hour
+  if (diffMs < 3600000) {
     const minutes = Math.floor(diffMs / 60000)
     return `${minutes} minute${minutes !== 1 ? 's' : ''} ago`
   }

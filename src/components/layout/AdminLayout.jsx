@@ -16,18 +16,18 @@ export default function AdminLayout({ children }) {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <div className="flex flex-col lg:flex-row gap-6">
         <aside className="lg:w-60 shrink-0">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#151E30] p-3 shadow-sm space-y-2">
-            <div className="flex items-center gap-2.5 px-3 py-2 border-b border-slate-100 dark:border-slate-800">
+          <div className="rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-3 shadow-sm space-y-2">
+            <div className="flex items-center gap-2.5 px-3 py-2 border-b border-[#E7E1D8] dark:border-[#2A3038]">
               <img
                 src={`${import.meta.env.BASE_URL}logo.png`}
                 alt="Find MY Item logo"
-                className="h-7 w-7 rounded-lg object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700"
+                className="h-7 w-7 rounded-lg object-contain bg-white p-0.5 border border-[#E7E1D8] dark:border-[#2A3038]"
               />
               <div>
-                <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                <p className="font-display text-xs font-semibold text-[#132A2E] dark:text-[#F3EFEA] leading-tight">
                   Find MY Item
                 </p>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#516266] dark:text-[#9BA4AC]">
                   Admin Workspace
                 </p>
               </div>

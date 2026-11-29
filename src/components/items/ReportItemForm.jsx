@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Upload, Sparkles, Loader2, X, Image as ImageIcon } from 'lucide-react'
+import { Upload, Sparkles, Loader2, X, Image as ImageIcon, ShieldAlert, Building2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '../../demo/demoAuth.js'
 import {
@@ -33,7 +33,10 @@ const createInitialForm = () => ({
   brand: '',
   incident_date: new Date().toISOString().slice(0, 10),
   location: '',
+  reporter_student_id: '',
   [ITEM_COLUMNS.PRIVATE_DETAILS]: '',
+  reward_amount_inr: '',
+  reward_note: '',
 })
 
 /**
@@ -46,15 +49,24 @@ export function ReportItemForm({
   onCreated,
   onMatchesReady,
 }) {
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
   const normalizedMode = normalizeEnum(mode, ITEM_TYPES) || ITEM_TYPES.LOST
 
   const [form, setForm] = useState(createInitialForm)
+
+  useEffect(() => {
+    if (profile?.student_id) {
+      setForm((prev) =>
+        prev.reporter_student_id ? prev : { ...prev, reporter_student_id: profile.student_id }
+      )
+    }
+  }, [profile?.student_id])
   const [fieldErrors, setFieldErrors] = useState({})
   const [imageFile, setImageFile] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [submittedReport, setSubmittedReport] = useState(null)
   // Ref guard: two clicks in the same tick both see `submitting === false`,
   // because React state updates are asynchronous.
   const submittingRef = useRef(false)
@@ -149,6 +161,11 @@ export function ReportItemForm({
       toast.success(
         `${normalizedMode === ITEM_TYPES.FOUND ? 'Found' : 'Lost'} item reported successfully.`
       )
+      setSubmittedReport({
+        id: createdItem.id,
+        title: createdItem.title,
+        mode: normalizedMode,
+      })
       onCreated?.(createdItem)
 
       const {
@@ -187,6 +204,35 @@ export function ReportItemForm({
     <Card
       title={`Report ${normalizedMode === ITEM_TYPES.FOUND ? 'Found' : 'Lost'} Item`}
     >
+      {submittedReport && (
+        <div className="mb-5 flex items-start gap-3 rounded-xl border border-primary-300 dark:border-primary-700 bg-primary-50 dark:bg-primary-950/50 p-4 text-xs text-[#132A2E] dark:text-[#F3EFEA] animate-fade-up">
+          <Building2 className="h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-semibold text-sm">
+              {submittedReport.mode === ITEM_TYPES.FOUND
+                ? 'Next step: Drop off at the Campus Collection Office'
+                : 'Privacy protected via the Campus Collection Office'}
+            </p>
+            <p className="leading-relaxed text-[#516266] dark:text-[#9BA4AC]">
+              {submittedReport.mode === ITEM_TYPES.FOUND
+                ? `Please take "${submittedReport.title}" to the Campus Collection Office (Lost & Found Desk). Handing it in at the desk keeps both your privacy and the owner's privacy secure — never share personal contact info directly.`
+                : `Your report for "${submittedReport.title}" is saved. Once matched or found, please visit the Campus Collection Office (Lost & Found Desk) for a verified OTP handover — both parties' personal details stay private.`}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {normalizedMode === ITEM_TYPES.FOUND && (
+        <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 p-3.5 text-xs text-amber-950 dark:text-amber-200">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-accent-500 mt-0.5" />
+          <p className="leading-relaxed">
+            <strong>Return &amp; earn Karma:</strong> Returning found property to the Campus
+            Collection Office is the right thing to do — you earn <strong>+100 Karma points</strong>{' '}
+            and Campus Hero badges. Knowingly keeping someone else&apos;s lost property can result
+            in disciplinary or legal action.
+          </p>
+        </div>
+      )}
       <form onSubmit={handleSubmit} className="space-y-4">
         <Input
           label="Item Title *"
@@ -245,13 +291,23 @@ export function ReportItemForm({
           />
         </div>
 
-        <Input
-          label="Campus Location"
-          value={form.location}
-          onChange={updateField('location')}
-          placeholder="e.g. Main Library 2nd Floor"
-          disabled={submitting}
-        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input
+            label="Campus Location"
+            value={form.location}
+            onChange={updateField('location')}
+            placeholder="e.g. Main Library 2nd Floor"
+            disabled={submitting}
+          />
+          <Input
+            label="Student / Staff ID *"
+            value={form.reporter_student_id}
+            onChange={updateField('reporter_student_id')}
+            placeholder="e.g. 12204567 or STF-204"
+            disabled={submitting}
+            required
+          />
+        </div>
 
         <div className="space-y-1.5">
           <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -275,6 +331,64 @@ export function ReportItemForm({
             placeholder="e.g. Lock screen photo, engraving, contents inside"
             disabled={submitting}
           />
+        )}
+
+        {normalizedMode === ITEM_TYPES.LOST && (
+          <div className="rounded-xl border border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#121518] p-4 space-y-3">
+            <div>
+              <p className="text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+                Offer a Small Prize / Thank-You Reward (Optional)
+              </p>
+              <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">
+                Pledge a small prize (up to Rs 5000) for whoever finds and returns your item. The
+                platform never holds money; settled directly after verified desk handover.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[100, 250, 500, 1000].map((amt) => {
+                const selected = String(form.reward_amount_inr) === String(amt)
+                return (
+                  <button
+                    key={amt}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        reward_amount_inr: selected ? '' : String(amt),
+                      }))
+                    }
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                      selected
+                        ? 'bg-accent-500 text-white'
+                        : 'border border-[#D6CFC4] dark:border-[#363D47] bg-white dark:bg-[#1A1E23] text-[#132A2E] dark:text-[#F3EFEA] hover:border-accent-500'
+                    }`}
+                  >
+                    Rs {amt}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input
+                label="Prize Amount (INR, max 5000)"
+                type="number"
+                min="0"
+                max="5000"
+                value={form.reward_amount_inr}
+                onChange={updateField('reward_amount_inr')}
+                placeholder="e.g. 500"
+                disabled={submitting}
+              />
+              <Input
+                label="Prize Note (optional)"
+                value={form.reward_note}
+                onChange={updateField('reward_note')}
+                placeholder="e.g. Coffee treat or cash at desk"
+                disabled={submitting}
+              />
+            </div>
+          </div>
         )}
 
         <div className="space-y-2">

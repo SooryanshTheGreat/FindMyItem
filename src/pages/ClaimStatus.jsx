@@ -37,23 +37,30 @@ export default function ClaimStatus() {
   }))
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-4">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">My Claims</h1>
-        <Link to="/matches" className="text-primary-600 dark:text-primary-400 hover:underline text-sm font-medium">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-5 animate-fade-up">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 className="font-display text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+            My Claims
+          </h1>
+          <p className="text-sm text-[#516266] dark:text-[#9BA4AC]">
+            Track where each ownership claim stands before desk handover.
+          </p>
+        </div>
+        <Link to="/matches" className="text-primary-600 dark:text-primary-400 hover:underline text-sm font-semibold">
           View Possible Matches →
         </Link>
       </div>
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#151E30] p-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">
+      <div className="rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-4">
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#516266] dark:text-[#9BA4AC] mb-2">
           Claim Lifecycle Stages
         </p>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#132A2E] dark:text-[#F3EFEA]">
           {['1. Submitted', '2. Hidden Detail Check', '3. Admin Review', '4. Approved / OTP', '5. Returned'].map(
             (stage) => (
               <span
                 key={stage}
-                className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 font-medium"
+                className="rounded-full bg-[#F2EDE4] dark:bg-[#22272E] px-3 py-1 font-medium"
               >
                 {stage}
               </span>
@@ -63,11 +70,11 @@ export default function ClaimStatus() {
       </div>
       <Card>
         {loading ? (
-          <p className="text-sm text-slate-500">Loading claims...</p>
+          <p className="text-sm text-[#516266] dark:text-[#9BA4AC]">Loading claims...</p>
         ) : error ? (
-          <p className="text-sm text-red-600">{error}</p>
+          <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
         ) : claims.length === 0 ? (
-          <p className="text-sm text-slate-500">You have not submitted any claims yet.</p>
+          <p className="text-sm text-[#516266] dark:text-[#9BA4AC]">You have not submitted any claims yet.</p>
         ) : (
           <Table headers={headers} rows={rows} />
         )}

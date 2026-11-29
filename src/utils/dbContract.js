@@ -52,6 +52,10 @@ export const ITEM_COLUMNS = Object.freeze({
   PRIVATE_DETAILS: 'hidden_details',
   TAG_NUMBER: 'tag_number',
   SHELF_LOCATION: 'shelf_location',
+  REPORTER_STUDENT_ID: 'reporter_student_id',
+  REWARD_AMOUNT: 'reward_amount_inr',
+  REWARD_NOTE: 'reward_note',
+  REWARD_STATUS: 'reward_status',
   CREATED_AT: 'created_at',
   UPDATED_AT: 'updated_at',
 })

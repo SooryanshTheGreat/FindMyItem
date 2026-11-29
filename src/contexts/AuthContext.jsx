@@ -146,12 +146,12 @@ export function AuthProvider({ children }) {
     [loadProfile]
   )
 
-  /** `signUp(email, password, fullName)` or `signUp({ email, ... })`. */
+  /** `signUp(email, password, fullName, studentId)` or `signUp({ email, ... })`. */
   const signUp = useCallback(
-    async (emailOrFields, password, fullName) => {
+    async (emailOrFields, password, fullName, studentId) => {
       const fields =
         typeof emailOrFields === 'string'
-          ? { email: emailOrFields, password, fullName }
+          ? { email: emailOrFields, password, fullName, studentId }
           : emailOrFields
       const data = await authService.signUp(fields ?? {})
       if (data?.session && data?.user) {
@@ -168,6 +168,29 @@ export function AuthProvider({ children }) {
     [loadProfile]
   )
 
+  const verifySignupOtp = useCallback(
+    async ({ email, token }) => {
+      const data = await authService.verifySignupOtp({ email, token })
+      if (data?.user) {
+        setUser(data.user)
+        const resolvedProfile = await loadProfile(data.user.id)
+        return {
+          ...data,
+          profile: resolvedProfile,
+          role: resolvedProfile?.role ? String(resolvedProfile.role).toLowerCase() : null,
+        }
+      }
+      return data
+    },
+    [loadProfile]
+  )
+
+  const resendSignupOtp = useCallback((email) => authService.resendSignupOtp(email), [])
+  const checkRegistrationIdAvailable = useCallback(
+    (studentId) => authService.checkRegistrationIdAvailable(studentId),
+    []
+  )
+
   const ready = !sessionLoading && !profileLoading
 
   const value = {
@@ -182,9 +205,14 @@ export function AuthProvider({ children }) {
     error,
     signIn,
     signUp,
+    verifySignupOtp,
+    resendSignupOtp,
+    checkRegistrationIdAvailable,
     signOut,
     actions: {
       signUp,
+      verifySignupOtp,
+      resendSignupOtp,
       signIn,
       signOut,
       resetPassword: authService.resetPassword,

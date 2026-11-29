@@ -239,6 +239,41 @@ async function main() {
     seededFound.push(await ensureFoundItem(spec))
   }
 
+  // Seed test leaderboard contributors (idempotent)
+  const leaderboardContributors = [
+    { email: 'demo.hero1@demo.local', fullName: 'Aarav Sharma', role: 'member', returns: 11 },
+    { email: 'demo.hero2@demo.local', fullName: 'Priya Verma', role: 'member', returns: 6 },
+    { email: 'demo.hero3@demo.local', fullName: 'Rohan Mehta', role: 'member', returns: 3 },
+    { email: 'demo.hero4@demo.local', fullName: 'Ananya Iyer', role: 'member', returns: 2 },
+  ]
+
+  for (const contributor of leaderboardContributors) {
+    const contributorUser = await ensureDemoUser(contributor, userPage?.users || [])
+    const uid = contributorUser.id
+    await supabaseAdmin
+      .from('profiles')
+      .update({ leaderboard_opt_in: true })
+      .eq('id', uid)
+
+    const { count } = await supabaseAdmin
+      .from('points_events')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', uid)
+      .eq('reason', 'handover_verified')
+
+    const existingCount = count ?? 0
+    if (existingCount < contributor.returns) {
+      const toInsert = Array.from({ length: contributor.returns - existingCount }).map((_, idx) => ({
+        user_id: uid,
+        points: 100,
+        reason: 'handover_verified',
+        note: `Demo verified handover #${existingCount + idx + 1}`,
+      }))
+      const { error: peErr } = await supabaseAdmin.from('points_events').insert(toInsert)
+      if (peErr) throw new Error(`Failed seeding points for ${contributor.email}: ${peErr.message}`)
+    }
+  }
+
   console.log('Demo seed complete (idempotent).')
   console.log(`LOST item:  ${lostItem.title} [${lostItem.status}] (${lostItem.id})`)
   for (const f of seededFound) {

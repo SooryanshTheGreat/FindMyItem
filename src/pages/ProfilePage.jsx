@@ -24,6 +24,12 @@ export default function ProfilePage() {
             <span className="font-medium text-slate-900 dark:text-white">{user?.email || '-'}</span>
           </div>
           <div>
+            <span className="text-slate-500 dark:text-slate-400">Student / Staff ID: </span>
+            <span className="font-medium text-slate-900 dark:text-white">
+              {profile?.student_id || user?.user_metadata?.student_id || '-'}
+            </span>
+          </div>
+          <div>
             <span className="text-slate-500 dark:text-slate-400">Role: </span>
             <span className="inline-block rounded bg-primary-100 dark:bg-primary-900/50 px-2 py-0.5 text-xs font-semibold uppercase text-primary-700 dark:text-primary-300">
               {role || 'member'}

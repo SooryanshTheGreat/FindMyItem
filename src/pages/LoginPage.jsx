@@ -26,12 +26,23 @@ function getDashboardRouteForRole(roleValue) {
 }
 
 export default function LoginPage({ initialMode = 'signin' }) {
-  const { user, role, signIn, signUp, signOut } = useAuth()
+  const {
+    user,
+    role,
+    signIn,
+    signUp,
+    resendSignupOtp,
+    checkRegistrationIdAvailable,
+    actions,
+    signOut,
+  } = useAuth()
   const navigate = useNavigate()
   const [mode, setMode] = useState(initialMode)
   const [fullName, setFullName] = useState('')
+  const [studentId, setStudentId] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [awaitingConfirm, setAwaitingConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
 
@@ -43,26 +54,61 @@ export default function LoginPage({ initialMode = 'signin' }) {
     setNotice(null)
     try {
       if (isSignUp) {
+        const trimmedEmail = email.trim().toLowerCase()
+        const trimmedSid = studentId.trim()
+        if (!trimmedEmail || !trimmedEmail.includes('@')) {
+          throw new Error('Enter a valid email address.')
+        }
+        if (!trimmedSid) {
+          throw new Error('Student or Staff Registration ID is required.')
+        }
         if (password.length < 6) {
           throw new Error('Password must be at least 6 characters.')
         }
-        const result = await signUp(email.trim(), password, fullName.trim())
+        if (checkRegistrationIdAvailable) {
+          const available = await checkRegistrationIdAvailable(trimmedSid)
+          if (!available) {
+            throw new Error('An account with this Student / Staff ID is already registered.')
+          }
+        }
+        const result = await signUp(trimmedEmail, password, fullName.trim(), trimmedSid)
         if (result?.session) {
           toast.success('Account created')
           navigate(getDashboardRouteForRole(result?.role || 'member'), { replace: true })
         } else {
+          setAwaitingConfirm(true)
           setNotice(
-            'Account created. Check your email for a confirmation link, then sign in.'
+            `We sent a confirmation link to ${trimmedEmail}. Please click the link in your inbox (or spam folder) to activate your account, then sign in.`
           )
-          setMode('signin')
         }
       } else {
         const result = await signIn(email.trim(), password)
+        const trimmedSid = studentId.trim()
+        if (trimmedSid && !result?.profile?.student_id && actions?.updateProfile) {
+          try {
+            await actions.updateProfile({ student_id: trimmedSid })
+          } catch {
+            // Non-blocking if ID is already linked or profile update fails
+          }
+        }
         toast.success('Signed in')
         navigate(getDashboardRouteForRole(result?.role || role), { replace: true })
       }
     } catch (err) {
       toast.error(err?.message || (isSignUp ? 'Sign up failed' : 'Sign in failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleResendConfirmation = async () => {
+    if (!email.trim()) return
+    setBusy(true)
+    try {
+      await resendSignupOtp(email.trim())
+      toast.success('Confirmation link resent to your email')
+    } catch (err) {
+      toast.error(err?.message || 'Could not resend confirmation link')
     } finally {
       setBusy(false)
     }
@@ -119,11 +165,13 @@ export default function LoginPage({ initialMode = 'signin' }) {
             className="h-10 w-10 rounded-xl object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700"
           />
           <div>
-            <h1 className="text-lg font-bold text-slate-900 dark:text-white">
-              {isSignUp ? 'Create Account (Find MY Item)' : 'Sign In (Find MY Item)'}
+            <h1 className="font-display text-xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+              {isSignUp ? 'Create Account' : 'Sign In'}
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Lost something? Let&apos;s bring it back.
+            <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">
+              {isSignUp
+                ? 'One account per Student / Staff Registration ID · Email link confirmation'
+                : "Lost something? Let's bring it back."}
             </p>
           </div>
         </div>
@@ -139,11 +187,19 @@ export default function LoginPage({ initialMode = 'signin' }) {
             />
           )}
           <Input
+            label={isSignUp ? 'Student / Staff ID *' : 'Student / Staff ID (optional)'}
+            type="text"
+            value={studentId}
+            onChange={(e) => setStudentId(e.target.value)}
+            placeholder="e.g. 12204567 or STF-204"
+            required={isSignUp}
+          />
+          <Input
             label="Email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="user@campus.edu"
+            placeholder="you@example.com"
             required
           />
           <Input
@@ -157,7 +213,7 @@ export default function LoginPage({ initialMode = 'signin' }) {
           <button
             type="submit"
             disabled={busy}
-            className="w-full h-10 px-4 rounded-md bg-primary-600 text-white font-medium hover:bg-primary-700 disabled:opacity-50"
+            className="w-full h-10 px-4 rounded-xl bg-primary-600 text-white font-medium hover:bg-primary-700 disabled:opacity-50"
           >
             {busy
               ? isSignUp
@@ -170,12 +226,22 @@ export default function LoginPage({ initialMode = 'signin' }) {
         </form>
 
         {notice && (
-          <p className="mt-4 text-sm text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-md p-3">
-            {notice}
-          </p>
+          <div className="mt-4 text-sm text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-md p-3 space-y-2">
+            <p>{notice}</p>
+            {isSignUp && awaitingConfirm && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleResendConfirmation}
+                className="text-xs font-semibold text-primary-700 dark:text-primary-300 hover:underline"
+              >
+                Resend confirmation link
+              </button>
+            )}
+          </div>
         )}
 
-        <div className="mt-4 text-sm text-slate-600 dark:text-slate-300">
+        <div className="mt-4 text-sm text-[#516266] dark:text-[#9BA4AC]">
           {isSignUp ? (
             <>
               Already have an account?{' '}
@@ -184,6 +250,7 @@ export default function LoginPage({ initialMode = 'signin' }) {
                 className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
                 onClick={() => {
                   setMode('signin')
+                  setAwaitingConfirm(false)
                   setNotice(null)
                 }}
               >
@@ -195,9 +262,10 @@ export default function LoginPage({ initialMode = 'signin' }) {
               Need an account?{' '}
               <button
                 type="button"
-                className="text-primary-600 hover:underline font-medium"
+                className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
                 onClick={() => {
                   setMode('register')
+                  setAwaitingConfirm(false)
                   setNotice(null)
                 }}
               >

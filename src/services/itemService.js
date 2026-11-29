@@ -59,6 +59,9 @@ export const PUBLIC_COLUMNS = [
   ITEM_COLUMNS.OWNER,
   ITEM_COLUMNS.STATUS,
   ITEM_COLUMNS.TAG_NUMBER,
+  ITEM_COLUMNS.REWARD_AMOUNT,
+  ITEM_COLUMNS.REWARD_NOTE,
+  ITEM_COLUMNS.REWARD_STATUS,
   ITEM_COLUMNS.CREATED_AT,
 ].join(', ')
 
@@ -623,6 +626,31 @@ export function validateAndNormalizeItemInput(
   }
   if (itemData.shelf_location !== undefined) {
     payload[ITEM_COLUMNS.SHELF_LOCATION] = cleanString(itemData.shelf_location)
+  }
+  const rawReporterStudentId =
+    itemData[ITEM_COLUMNS.REPORTER_STUDENT_ID] ?? itemData.reporter_student_id ?? itemData.student_id
+  if (rawReporterStudentId !== undefined) {
+    payload[ITEM_COLUMNS.REPORTER_STUDENT_ID] = cleanString(rawReporterStudentId)
+  }
+
+  const rawReward = itemData[ITEM_COLUMNS.REWARD_AMOUNT] ?? itemData.reward_amount_inr
+  if (rawReward !== undefined && rawReward !== null && rawReward !== '') {
+    const parsedReward = Number(rawReward)
+    if (!Number.isFinite(parsedReward) || parsedReward < 0 || parsedReward > 5000) {
+      return {
+        payload: null,
+        error: { message: 'Reward amount must be between Rs 0 and Rs 5000.' },
+      }
+    }
+    const rounded = Math.round(parsedReward)
+    payload[ITEM_COLUMNS.REWARD_AMOUNT] = rounded > 0 ? rounded : null
+    if (!isUpdate) {
+      payload[ITEM_COLUMNS.REWARD_STATUS] = rounded > 0 ? 'offered' : 'none'
+    }
+  }
+  const rawRewardNote = itemData[ITEM_COLUMNS.REWARD_NOTE] ?? itemData.reward_note
+  if (rawRewardNote !== undefined) {
+    payload[ITEM_COLUMNS.REWARD_NOTE] = cleanString(rawRewardNote)
   }
 
   return { payload, error: null }

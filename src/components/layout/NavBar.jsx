@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { LogOut, Menu, Moon, Settings, Sun, User as UserIcon, X } from 'lucide-react'
+import {
+  ChevronDown,
+  FileText,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  Settings,
+  Sparkles,
+  Sun,
+  Trophy,
+  User as UserIcon,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '../../contexts/AuthContext'
 import { useTheme } from '../../contexts/ThemeContext'
@@ -25,7 +38,9 @@ export default function Navbar() {
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
   const menuRef = useRef(null)
+  const reportRef = useRef(null)
 
   const normalizedRole = String(role || '').toLowerCase()
   const isAdmin = normalizedRole === 'admin'
@@ -33,18 +48,25 @@ export default function Navbar() {
 
   useEffect(() => {
     setMenuOpen(false)
+    setReportOpen(false)
     setMobileOpen(false)
   }, [location.pathname])
 
   useEffect(() => {
-    if (!menuOpen) return undefined
+    if (!menuOpen && !reportOpen) return undefined
     const handleOutside = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
         setMenuOpen(false)
       }
+      if (reportRef.current && !reportRef.current.contains(e.target)) {
+        setReportOpen(false)
+      }
     }
     const handleEscape = (e) => {
-      if (e.key === 'Escape') setMenuOpen(false)
+      if (e.key === 'Escape') {
+        setMenuOpen(false)
+        setReportOpen(false)
+      }
     }
     document.addEventListener('mousedown', handleOutside)
     document.addEventListener('keydown', handleEscape)
@@ -52,7 +74,7 @@ export default function Navbar() {
       document.removeEventListener('mousedown', handleOutside)
       document.removeEventListener('keydown', handleEscape)
     }
-  }, [menuOpen])
+  }, [menuOpen, reportOpen])
 
   const handleSignOut = async () => {
     setMenuOpen(false)
@@ -66,47 +88,24 @@ export default function Navbar() {
     }
   }
 
-  const primaryLinks = [
-    { to: '/', label: 'Home' },
-    { to: '/browse', label: 'Browse Items' },
-    { to: '/report-lost', label: 'Report Lost' },
-    { to: '/report-found', label: 'Report Found' },
-    { to: '/matches', label: 'Matches' },
-  ]
-
-  const memberLinks = user
-    ? [
-        { to: '/member', label: 'Dashboard' },
-        { to: '/my-reports', label: 'My Reports' },
-        { to: '/my-claims', label: 'My Claims' },
-        { to: '/notifications', label: 'Notifications' },
-      ]
-    : []
-
-  const staffLinks = [
-    ...(isCustodian || isAdmin ? [{ to: '/custodian/handover', label: 'Handover' }] : []),
-    ...(isAdmin ? [{ to: '/admin', label: 'Admin' }] : []),
-  ]
-
-  const allLinks = [...primaryLinks, ...memberLinks, ...staffLinks]
-
   const linkClass = (path) => {
-    const active = location.pathname === path
-    return `px-2 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+    const active = location.pathname === path || (path !== '/' && location.pathname.startsWith(path))
+    return `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
       active
-        ? 'bg-primary-50 text-primary-600 dark:bg-primary-950/60 dark:text-primary-400'
-        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70'
+        ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/70 dark:text-primary-300'
+        : 'text-[#516266] hover:text-[#132A2E] hover:bg-[#F2EDE4] dark:text-[#9BA4AC] dark:hover:text-[#F3EFEA] dark:hover:bg-[#22272E]'
     }`
   }
 
   const initials = getUserInitials(profile, user)
   const displayName =
     String(profile?.full_name || user?.user_metadata?.full_name || '').trim() || 'Campus Account'
+  const reportActive = location.pathname === '/report-lost' || location.pathname === '/report-found'
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md transition-colors duration-200">
+    <header className="sticky top-0 z-40 border-b border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5]/95 dark:bg-[#121518]/95 backdrop-blur-md transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between gap-3">
+        <div className="flex h-16 items-center justify-between gap-4">
           <Link
             to="/"
             onClick={() => setMobileOpen(false)}
@@ -115,24 +114,95 @@ export default function Navbar() {
             <img
               src={`${import.meta.env.BASE_URL}logo.png`}
               alt="Find MY Item logo"
-              className="h-9 w-9 rounded-xl object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700 shadow-sm"
+              className="h-9 w-9 rounded-xl object-contain bg-white p-0.5 border border-[#E7E1D8] dark:border-[#2A3038] shadow-sm"
             />
             <div className="leading-tight">
-              <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
-                Find <span className="text-primary-600 dark:text-primary-400">MY</span> Item
+              <span className="font-display text-lg font-semibold tracking-tight text-[#132A2E] dark:text-[#F3EFEA]">
+                Find <span className="text-accent-500">MY</span> Item
               </span>
-              <p className="hidden sm:block text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                Lost something? Let&apos;s bring it back.
+              <p className="hidden sm:block text-[10px] font-medium text-[#516266] dark:text-[#9BA4AC]">
+                Campus lost &amp; found
               </p>
             </div>
           </Link>
 
-          <nav className="hidden 2xl:flex items-center gap-0.5">
-            {allLinks.map((item) => (
-              <Link key={item.to} to={item.to} className={linkClass(item.to)}>
-                {item.label}
+          {/* Primary Navigation (max 5 items per role) */}
+          <nav className="hidden md:flex items-center gap-1">
+            <Link to="/browse" className={linkClass('/browse')}>
+              Browse
+            </Link>
+
+            <div className="relative" ref={reportRef}>
+              <button
+                type="button"
+                onClick={() => setReportOpen((prev) => !prev)}
+                aria-expanded={reportOpen}
+                aria-haspopup="menu"
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                  reportActive
+                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/70 dark:text-primary-300'
+                    : 'text-[#516266] hover:text-[#132A2E] hover:bg-[#F2EDE4] dark:text-[#9BA4AC] dark:hover:text-[#F3EFEA] dark:hover:bg-[#22272E]'
+                }`}
+              >
+                Report
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${reportOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {reportOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 mt-2 w-52 rounded-xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] shadow-lg py-1.5 z-50 animate-fade-up"
+                >
+                  <Link
+                    to="/report-lost"
+                    role="menuitem"
+                    onClick={() => setReportOpen(false)}
+                    className="block px-4 py-2 text-sm text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E]"
+                  >
+                    I lost something
+                  </Link>
+                  <Link
+                    to="/report-found"
+                    role="menuitem"
+                    onClick={() => setReportOpen(false)}
+                    className="block px-4 py-2 text-sm text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E]"
+                  >
+                    I found something
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <Link
+              to="/leaderboard"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
+                location.pathname === '/leaderboard'
+                  ? 'bg-accent-500 text-white shadow-sm'
+                  : 'border border-accent-500/30 bg-accent-50/70 text-accent-700 hover:bg-accent-100 dark:border-accent-400/30 dark:bg-accent-500/15 dark:text-accent-400 dark:hover:bg-accent-500/25'
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              Leaderboard
+            </Link>
+
+            {user && (
+              <>
+                <Link to="/my-claims" className={linkClass('/my-claims')}>
+                  My Claims
+                </Link>
+                <Link to="/notifications" className={linkClass('/notifications')}>
+                  Notifications
+                </Link>
+              </>
+            )}
+
+            {(isAdmin || isCustodian) && (
+              <Link
+                to={isAdmin ? '/admin' : '/custodian/handover'}
+                className={linkClass(isAdmin ? '/admin' : '/custodian')}
+              >
+                Admin
               </Link>
-            ))}
+            )}
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -141,9 +211,9 @@ export default function Navbar() {
               onClick={toggleTheme}
               aria-label="Toggle theme"
               title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#151E30] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500"
             >
-              {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
+              {isDark ? <Sun className="h-4 w-4 text-accent-400" /> : <Moon className="h-4 w-4" />}
             </button>
 
             {user ? (
@@ -154,7 +224,7 @@ export default function Navbar() {
                   aria-label="Open account menu"
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border-2 border-primary-500/30 dark:border-primary-400/40 bg-primary-600 text-white text-xs font-bold shadow-sm hover:bg-primary-700 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 overflow-hidden"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-primary-700/20 dark:border-primary-400/30 bg-primary-600 text-white text-xs font-bold shadow-sm hover:bg-primary-700 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 overflow-hidden"
                 >
                   {profile?.avatar_url ? (
                     <img
@@ -171,34 +241,70 @@ export default function Navbar() {
                   <div
                     role="menu"
                     aria-label="Account menu"
-                    className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#151E30] shadow-lg py-2 z-50"
+                    className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] shadow-lg py-2 z-50 animate-fade-up"
                   >
-                    <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    <div className="px-4 py-2.5 border-b border-[#E7E1D8] dark:border-[#2A3038]">
+                      <p className="text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA] truncate">
                         {displayName}
                       </p>
-                      <span className="mt-1 inline-block rounded bg-primary-100 dark:bg-primary-900/50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-700 dark:text-primary-300">
+                      <span className="mt-1 inline-block rounded-md bg-primary-50 dark:bg-primary-950/70 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-700 dark:text-primary-300">
                         {normalizedRole || 'member'}
                       </span>
                     </div>
 
                     <div className="py-1">
                       <Link
+                        to="/member"
+                        role="menuitem"
+                        onClick={() => setMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
+                      >
+                        <LayoutDashboard className="h-4 w-4 text-[#516266] dark:text-[#9BA4AC]" />
+                        Dashboard
+                      </Link>
+                      <Link
+                        to="/my-reports"
+                        role="menuitem"
+                        onClick={() => setMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
+                      >
+                        <FileText className="h-4 w-4 text-[#516266] dark:text-[#9BA4AC]" />
+                        My Reports
+                      </Link>
+                      <Link
+                        to="/matches"
+                        role="menuitem"
+                        onClick={() => setMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
+                      >
+                        <Sparkles className="h-4 w-4 text-[#516266] dark:text-[#9BA4AC]" />
+                        Matches
+                      </Link>
+                      <Link
+                        to="/leaderboard"
+                        role="menuitem"
+                        onClick={() => setMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
+                      >
+                        <Trophy className="h-4 w-4 text-[#516266] dark:text-[#9BA4AC]" />
+                        Leaderboard
+                      </Link>
+                      <Link
                         to="/profile"
                         role="menuitem"
                         onClick={() => setMenuOpen(false)}
-                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
                       >
-                        <UserIcon className="h-4 w-4 text-slate-400" />
+                        <UserIcon className="h-4 w-4 text-[#516266] dark:text-[#9BA4AC]" />
                         Profile
                       </Link>
                       <Link
                         to="/settings"
                         role="menuitem"
                         onClick={() => setMenuOpen(false)}
-                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        className="flex items-center gap-2.5 px-4 py-2 text-sm text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
                       >
-                        <Settings className="h-4 w-4 text-slate-400" />
+                        <Settings className="h-4 w-4 text-[#516266] dark:text-[#9BA4AC]" />
                         Account Settings
                       </Link>
                       <button
@@ -208,20 +314,20 @@ export default function Navbar() {
                           toggleTheme()
                           setMenuOpen(false)
                         }}
-                        className="w-full flex items-center justify-between px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        className="w-full flex items-center justify-between px-4 py-2 text-sm text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
                       >
                         <span className="flex items-center gap-2.5">
                           {isDark ? (
-                            <Sun className="h-4 w-4 text-amber-400" />
+                            <Sun className="h-4 w-4 text-accent-400" />
                           ) : (
-                            <Moon className="h-4 w-4 text-slate-400" />
+                            <Moon className="h-4 w-4 text-[#516266]" />
                           )}
                           Theme: {isDark ? 'Dark' : 'Light'}
                         </span>
                       </button>
                     </div>
 
-                    <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="pt-1 border-t border-[#E7E1D8] dark:border-[#2A3038]">
                       <button
                         type="button"
                         role="menuitem"
@@ -239,7 +345,7 @@ export default function Navbar() {
               <div className="hidden sm:flex items-center gap-2">
                 <Link
                   to="/login"
-                  className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="rounded-lg px-3 py-1.5 text-sm font-medium text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
                 >
                   Login
                 </Link>
@@ -256,7 +362,7 @@ export default function Navbar() {
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
               aria-label="Toggle navigation menu"
-              className="2xl:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E7E1D8] dark:border-[#2A3038] text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -265,25 +371,67 @@ export default function Navbar() {
       </div>
 
       {mobileOpen && (
-        <div className="2xl:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120] px-4 py-3 space-y-2">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            {allLinks.map((item) => (
+        <div className="md:hidden border-t border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#121518] px-4 py-3 space-y-2 animate-fade-up">
+          <div className="grid grid-cols-2 gap-1.5">
+            <Link to="/browse" onClick={() => setMobileOpen(false)} className={linkClass('/browse')}>
+              Browse
+            </Link>
+            <Link to="/report-lost" onClick={() => setMobileOpen(false)} className={linkClass('/report-lost')}>
+              Report Lost
+            </Link>
+            <Link to="/report-found" onClick={() => setMobileOpen(false)} className={linkClass('/report-found')}>
+              Report Found
+            </Link>
+            <Link
+              to="/leaderboard"
+              onClick={() => setMobileOpen(false)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                location.pathname === '/leaderboard'
+                  ? 'bg-accent-500 text-white'
+                  : 'bg-accent-50/70 text-accent-700 dark:bg-accent-500/15 dark:text-accent-400'
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              Leaderboard
+            </Link>
+            <Link
+              to="/leaderboard"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
+                location.pathname === '/leaderboard'
+                  ? 'bg-accent-500 text-white shadow-sm'
+                  : 'border border-accent-500/30 bg-accent-50/70 text-accent-700 hover:bg-accent-100 dark:border-accent-400/30 dark:bg-accent-500/15 dark:text-accent-400 dark:hover:bg-accent-500/25'
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              Leaderboard
+            </Link>
+
+            {user && (
+              <>
+                <Link to="/my-claims" onClick={() => setMobileOpen(false)} className={linkClass('/my-claims')}>
+                  My Claims
+                </Link>
+                <Link to="/notifications" onClick={() => setMobileOpen(false)} className={linkClass('/notifications')}>
+                  Notifications
+                </Link>
+              </>
+            )}
+            {(isAdmin || isCustodian) && (
               <Link
-                key={item.to}
-                to={item.to}
+                to={isAdmin ? '/admin' : '/custodian/handover'}
                 onClick={() => setMobileOpen(false)}
-                className={linkClass(item.to)}
+                className={linkClass(isAdmin ? '/admin' : '/custodian')}
               >
-                {item.label}
+                Admin
               </Link>
-            ))}
+            )}
           </div>
           {!user && (
-            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex gap-2">
+            <div className="pt-2 border-t border-[#E7E1D8] dark:border-[#2A3038] flex gap-2">
               <Link
                 to="/login"
                 onClick={() => setMobileOpen(false)}
-                className="flex-1 text-center rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-200"
+                className="flex-1 text-center rounded-lg border border-[#D6CFC4] dark:border-[#363D47] px-3 py-1.5 text-sm font-medium text-[#132A2E] dark:text-[#F3EFEA]"
               >
                 Login
               </Link>

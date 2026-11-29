@@ -19,6 +19,7 @@ import ClaimStatus from './pages/ClaimStatus'
 import HandoverPanel from './pages/HandoverPanel'
 import InventoryManagement from './pages/InventoryManagement'
 import LandingPage from './pages/LandingPage'
+import LeaderboardPage from './pages/LeaderboardPage'
 import LoginPage from './pages/LoginPage'
 import MatchDetails from './pages/MatchDetails'
 import MatchingResults from './pages/MatchingResults'
@@ -189,6 +190,7 @@ function LiveRoutes() {
         }
       />
       <Route path="/browse" element={<BrowseItemsPanel />} />
+      <Route path="/leaderboard" element={<LeaderboardPage />} />
       <Route path="/item/:id" element={<ItemDetailPage />} />
       <Route path="/report-lost" element={<FormPage mode={ITEM_TYPES.LOST} />} />
       <Route path="/report-found" element={<FormPage mode={ITEM_TYPES.FOUND} />} />
@@ -336,7 +338,7 @@ function LiveApp() {
   return (
     <AuthProvider>
       <Toaster position="top-right" richColors theme={theme} />
-      <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] dark:bg-[#0B1120] dark:text-[#F1F5F9] transition-colors duration-200">
+      <div className="min-h-screen bg-[#FAF8F5] text-[#132A2E] dark:bg-[#121518] dark:text-[#F3EFEA] transition-colors duration-200">
         <Navbar />
         <LiveRoutes />
       </div>
@@ -351,8 +353,8 @@ function LiveApp() {
 function DemoApp() {
   const { theme } = useTheme()
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#1E293B] dark:bg-[#0B1120] dark:text-[#F1F5F9] transition-colors duration-200">
-      <nav className="bg-white dark:bg-[#151E30] shadow-sm border-b border-slate-200 dark:border-slate-800">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#132A2E] dark:bg-[#121518] dark:text-[#F3EFEA] transition-colors duration-200">
+      <nav className="bg-white dark:bg-[#1A1E23] shadow-sm border-b border-[#E7E1D8] dark:border-[#2A3038]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between h-16 items-center">
             <div className="flex items-center space-x-6">

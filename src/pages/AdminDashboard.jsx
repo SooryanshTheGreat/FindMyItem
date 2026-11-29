@@ -124,20 +124,20 @@ export default function AdminDashboard() {
                       <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
                       <YAxis allowDecimals={false} stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
                       <Tooltip
-                        cursor={{ fill: isDark ? 'rgba(129, 140, 248, 0.12)' : 'rgba(79, 70, 229, 0.08)' }}
+                        cursor={{ fill: isDark ? 'rgba(61, 154, 158, 0.14)' : 'rgba(15, 76, 92, 0.08)' }}
                         contentStyle={{
-                          backgroundColor: isDark ? '#151E30' : '#FFFFFF',
-                          borderColor: isDark ? '#334155' : '#E2E8F0',
-                          borderRadius: '0.5rem',
-                          color: isDark ? '#F1F5F9' : '#1E293B',
+                          backgroundColor: isDark ? '#1A1E23' : '#FFFFFF',
+                          borderColor: isDark ? '#2A3038' : '#E7E1D8',
+                          borderRadius: '0.75rem',
+                          color: isDark ? '#F3EFEA' : '#132A2E',
                         }}
-                        labelStyle={{ color: isDark ? '#F1F5F9' : '#1E293B', fontWeight: 600 }}
-                        itemStyle={{ color: isDark ? '#818CF8' : '#4F46E5' }}
+                        labelStyle={{ color: isDark ? '#F3EFEA' : '#132A2E', fontWeight: 600 }}
+                        itemStyle={{ color: isDark ? '#7CBBC0' : '#0F4C5C' }}
                       />
                       <Bar
                         dataKey="count"
-                        fill="#4F46E5"
-                        activeBar={{ fill: isDark ? '#818CF8' : '#4338CA' }}
+                        fill={isDark ? '#3D9A9E' : '#0F4C5C'}
+                        activeBar={{ fill: '#D96B27' }}
                         radius={[6, 6, 0, 0]}
                       />
                     </BarChart>

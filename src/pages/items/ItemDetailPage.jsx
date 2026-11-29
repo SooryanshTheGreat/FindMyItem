@@ -11,6 +11,9 @@ import {
   AlertCircle,
   PackageX,
   Lock,
+  Share2,
+  ShieldAlert,
+  Award,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '../../demo/demoAuth.js'
@@ -19,6 +22,8 @@ import {
   getItemPrivateDetails,
   updateItemStatus,
 } from '../../services/itemService.js'
+import { updateRewardStatus } from '../../services/recognitionService.js'
+import { shareOrDownloadCard } from '../../utils/shareCardCanvas.js'
 import {
   ITEM_COLUMNS,
   ITEM_OWNER_COLUMN,
@@ -70,6 +75,8 @@ export function ItemDetailPage() {
   const [confirmFoundOpen, setConfirmFoundOpen] = useState(false)
   const [markingFound, setMarkingFound] = useState(false)
   const [markFoundError, setMarkFoundError] = useState('')
+  const [rewardBusy, setRewardBusy] = useState(false)
+  const [sharingCard, setSharingCard] = useState(false)
   const requestIdRef = useRef(0)
 
   useEffect(() => {
@@ -154,6 +161,47 @@ export function ItemDetailPage() {
     setConfirmFoundOpen(false)
     toast.success('Lost item marked as found.')
     await loadItem()
+  }
+
+  const handleRewardAction = async (action) => {
+    if (!item?.id || rewardBusy) return
+    setRewardBusy(true)
+    const { error } = await updateRewardStatus(item.id, action)
+    setRewardBusy(false)
+    if (error) {
+      toast.error(error.message || 'Could not update reward status.')
+      return
+    }
+    toast.success(
+      action === 'mark_given' ? 'Marked reward as given.' : 'Confirmed reward received.'
+    )
+    await loadItem()
+  }
+
+  const handleSharePng = async () => {
+    if (!item || sharingCard) return
+    setSharingCard(true)
+    try {
+      const isReturned = normalizeEnum(item.status, ITEM_STATUSES) === ITEM_STATUSES.RETURNED
+      const res = await shareOrDownloadCard({
+        template: isReturned ? 'returned' : 'lost',
+        title: item.title,
+        location: item.location || 'Campus',
+        dateLabel: formatDate(item[ITEM_COLUMNS.DATE_REPORTED] || item[ITEM_COLUMNS.CREATED_AT]),
+        photoUrl: item[ITEM_COLUMNS.IMAGE_URL] || item.image_url || '',
+        itemUrl: window.location.href,
+        returnsCount: 1,
+        rankTitle: 'Campus Hero',
+        points: 100,
+      })
+      if (res.method === 'download') {
+        toast.success('1080x1920 PNG share card downloaded')
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to generate share card')
+    } finally {
+      setSharingCard(false)
+    }
   }
 
   if (loading) {
@@ -279,8 +327,17 @@ export function ItemDetailPage() {
                   <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
                   <div>
                     <dt className="text-xs text-slate-400 dark:text-slate-400">Reported</dt>
-                    <dd className="font-medium text-slate-800 dark:text-slate-100">
-                      {formatDate(item[ITEM_COLUMNS.DATE_REPORTED] || item[ITEM_COLUMNS.CREATED_AT])}
+                    <dd
+                      className="font-medium text-slate-800 dark:text-slate-100"
+                      title={
+                        item[ITEM_COLUMNS.CREATED_AT]
+                          ? new Date(item[ITEM_COLUMNS.CREATED_AT]).toLocaleString()
+                          : undefined
+                      }
+                    >
+                      {item[ITEM_COLUMNS.CREATED_AT]
+                        ? `${formatDate(item[ITEM_COLUMNS.CREATED_AT])} (${new Date(item[ITEM_COLUMNS.CREATED_AT]).toLocaleString()})`
+                        : formatDate(item[ITEM_COLUMNS.DATE_REPORTED])}
                     </dd>
                   </div>
                 </div>
@@ -317,6 +374,38 @@ export function ItemDetailPage() {
                   <p className="mt-1">{privateDetails}</p>
                 </div>
               )}
+
+              {Number(item[ITEM_COLUMNS.REWARD_AMOUNT]) > 0 && (
+                <div className="rounded-xl border border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#121518] p-3 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+                      <Award className="h-3.5 w-3.5 text-accent-500" />
+                      Reward offered: Rs {item[ITEM_COLUMNS.REWARD_AMOUNT]}
+                    </span>
+                    <span className="uppercase text-[10px] font-semibold px-2 py-0.5 rounded-full bg-accent-50 text-accent-700 dark:bg-accent-500/20 dark:text-accent-400">
+                      {item[ITEM_COLUMNS.REWARD_STATUS] || 'offered'}
+                    </span>
+                  </div>
+                  {item[ITEM_COLUMNS.REWARD_NOTE] && (
+                    <p className="text-[#516266] dark:text-[#9BA4AC]">{item[ITEM_COLUMNS.REWARD_NOTE]}</p>
+                  )}
+                  <p className="text-[11px] text-[#516266] dark:text-[#9BA4AC]">
+                    Voluntary pledge arranged directly after verified handover. Platform does not hold funds.
+                  </p>
+                </div>
+              )}
+
+              {item.type === ITEM_TYPES.FOUND && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-950 dark:text-amber-200">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-accent-500 mt-0.5" />
+                  <p className="leading-relaxed">
+                    <strong>Return &amp; earn Karma:</strong> Please hand found items in at the
+                    Campus Collection Office to earn <strong>+100 Karma points</strong> and keep
+                    everyone&apos;s privacy safe. Knowingly keeping someone else&apos;s lost
+                    property can lead to legal action.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-2 border-t border-slate-100 dark:border-slate-800 pt-4">
@@ -351,6 +440,42 @@ export function ItemDetailPage() {
                   Claim This Item
                 </Button>
               )}
+              {(item.type === ITEM_TYPES.LOST || normalizedStatus === ITEM_STATUSES.RETURNED) && (
+                <Button
+                  variant="secondary"
+                  disabled={sharingCard}
+                  onClick={handleSharePng}
+                  className="gap-1.5"
+                >
+                  <Share2 className="h-4 w-4" />
+                  {sharingCard ? 'Rendering...' : 'Share PNG Card'}
+                </Button>
+              )}
+              {normalizedStatus === ITEM_STATUSES.RETURNED &&
+                Number(item[ITEM_COLUMNS.REWARD_AMOUNT]) > 0 &&
+                item[ITEM_COLUMNS.REWARD_STATUS] === 'offered' &&
+                !isReporter && (
+                  <Button
+                    variant="outline"
+                    disabled={rewardBusy}
+                    onClick={() => handleRewardAction('mark_given')}
+                  >
+                    Mark Reward Given
+                  </Button>
+                )}
+              {normalizedStatus === ITEM_STATUSES.RETURNED &&
+                Number(item[ITEM_COLUMNS.REWARD_AMOUNT]) > 0 &&
+                item[ITEM_COLUMNS.REWARD_STATUS] === 'given' &&
+                isReporter &&
+                item.type === ITEM_TYPES.FOUND && (
+                  <Button
+                    variant="outline"
+                    disabled={rewardBusy}
+                    onClick={() => handleRewardAction('confirm_received')}
+                  >
+                    Confirm Reward Received
+                  </Button>
+                )}
             </div>
           </div>
         </div>

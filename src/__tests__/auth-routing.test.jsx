@@ -62,7 +62,7 @@ describe('AuthProvider + RequireRole routing across roles and loading states', (
 
     resolveSession(null)
     await waitFor(() => {
-      expect(screen.getByText(/Sign In \(Find MY Item\)/i)).toBeTruthy()
+      expect(screen.getByRole('heading', { name: /Sign In/i })).toBeTruthy()
     })
   })
 

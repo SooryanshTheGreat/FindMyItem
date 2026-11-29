@@ -45,7 +45,7 @@ async function apiCall(path, { method = 'GET', token = null, body = null } = {})
 
 async function createAndSignInUser(role, prefix) {
   const suffix = crypto.randomBytes(5).toString('hex')
-  const email = `smoke.${prefix}.${suffix}@example.com`
+  const email = `smoke.${prefix}.${suffix}@demo.local`
   const password = `Sm0ke!${crypto.randomBytes(8).toString('hex')}`
 
   const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
