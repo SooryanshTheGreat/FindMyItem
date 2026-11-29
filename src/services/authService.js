@@ -71,7 +71,10 @@ export async function getSession() {
  * `redirectTo` MUST be a URL registered in Supabase -> Authentication ->
  * URL Configuration (default here: the app's own origin).
  */
-export async function resetPassword(email, redirectTo = window.location.origin) {
+export async function resetPassword(
+  email,
+  redirectTo = `${window.location.origin}${import.meta.env.BASE_URL}`
+) {
   const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo })
   if (error) throw new AuthError('resetPassword', error)
 }
