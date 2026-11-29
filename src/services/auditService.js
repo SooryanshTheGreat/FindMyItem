@@ -227,10 +227,39 @@ export async function getAuditLogs(filters = {}) {
       return errorResponse(error, 'Failed to fetch audit logs.', ERROR_CODES.DATABASE_ERROR)
     }
 
+    const rows = data || []
+    const itemIds = [
+      ...new Set(
+        rows
+          .flatMap((row) => [
+            row.entity_type === 'item' ? row.entity_id : null,
+            row.details?.item_id,
+          ])
+          .filter(Boolean)
+      ),
+    ]
+
+    let itemTitlesById = {}
+    if (itemIds.length > 0) {
+      const { data: itemsData } = await supabaseAdmin
+        .from('items')
+        .select('id, title')
+        .in('id', itemIds)
+      if (Array.isArray(itemsData)) {
+        itemTitlesById = Object.fromEntries(itemsData.map((it) => [it.id, it.title]))
+      }
+    }
+
+    const enriched = rows.map((row) => {
+      const targetItemId = row.entity_type === 'item' ? row.entity_id : row.details?.item_id
+      const itemTitle = targetItemId ? itemTitlesById[targetItemId] || null : null
+      return itemTitle ? { ...row, item_title: itemTitle } : row
+    })
+
     const totalCount = count ?? 0
     const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / pagination.pageSize)
 
-    return successResponse(data || [], undefined, {
+    return successResponse(enriched, undefined, {
       count: totalCount,
       page: pagination.page,
       pageSize: pagination.pageSize,

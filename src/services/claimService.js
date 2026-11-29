@@ -425,18 +425,8 @@ export async function submitClaim({
       return errorResponse(insertError, 'Failed to submit claim.', ERROR_CODES.DATABASE_ERROR)
     }
 
-    // 4. Audit log
-    await createAuditLog({
-      actionType: AUDIT_ACTIONS.CLAIM_SUBMITTED,
-      userId: claimantCheck.value,
-      itemId: itemCheck.value,
-      claimId: claim.id,
-      previousState: null,
-      newState: {
-        claim_status: CLAIM_STATUSES.PENDING,
-        has_proof: Boolean(proofUrl),
-      },
-    })
+    // 4. Audit log: `claim_submitted` is recorded atomically by the
+    // `claims_audit_submitted` database trigger on INSERT into `public.claims`.
 
     return successResponse(claim, 'Claim submitted and queued for verification.')
   } catch (err) {

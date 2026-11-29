@@ -172,18 +172,102 @@ export default function ClaimsManagement() {
                 Current Status: <StatusBadge status={String(detail.claim.claim_status || '').toLowerCase()} />
               </p>
             </div>
-            <div>
-              <p className="font-semibold text-slate-700 dark:text-slate-200">Private Ownership Answer Evaluation</p>
-              <p className="text-slate-600 dark:text-slate-300 mb-2">
-                Match Score: <strong>{detail.verification?.evaluation?.matchScore ?? 'N/A'}%</strong>
-              </p>
-              <pre className="rounded bg-slate-100 dark:bg-slate-900/70 text-slate-800 dark:text-slate-200 p-2 text-xs overflow-x-auto max-h-40 border border-slate-200 dark:border-slate-800">
-                {JSON.stringify(
-                  detail.verification?.evaluation?.details || detail.claim.answers,
-                  null,
-                  2
-                )}
-              </pre>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <p className="font-semibold text-slate-700 dark:text-slate-200">
+                  Private Ownership Answer Evaluation
+                </p>
+                {(() => {
+                  const score = Number(detail.verification?.evaluation?.matchScore)
+                  const hasScore = Number.isFinite(score)
+                  const badgeTone = !hasScore
+                    ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    : score >= 75
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                      : score >= 50
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                        : 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300'
+                  return (
+                    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeTone}`}>
+                      {hasScore ? `${score}% Match` : 'N/A'}
+                    </span>
+                  )
+                })()}
+              </div>
+
+              {Number.isFinite(Number(detail.verification?.evaluation?.matchScore)) && (
+                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      Number(detail.verification.evaluation.matchScore) >= 75
+                        ? 'bg-emerald-500'
+                        : Number(detail.verification.evaluation.matchScore) >= 50
+                          ? 'bg-amber-500'
+                          : 'bg-red-500'
+                    }`}
+                    style={{
+                      width: `${Math.max(0, Math.min(100, Number(detail.verification.evaluation.matchScore)))}%`,
+                    }}
+                  />
+                </div>
+              )}
+
+              {Array.isArray(detail.verification?.evaluation?.details) &&
+              detail.verification.evaluation.details.length > 0 ? (
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {detail.verification.evaluation.details.map((entry, idx) => {
+                    const qScore = Number.isFinite(Number(entry.score)) ? Number(entry.score) : 0
+                    const formatVal = (val) => {
+                      if (val === null || val === undefined || val === '') return '—'
+                      if (typeof val === 'object') return JSON.stringify(val)
+                      return String(val)
+                    }
+                    return (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100">
+                            {entry.question || `Question ${idx + 1}`}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                              entry.matched
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                : 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300'
+                            }`}
+                          >
+                            {qScore}% · {entry.matched ? 'Matched' : 'Mismatch'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-slate-600 dark:text-slate-300">
+                          <div>
+                            <span className="text-slate-400 dark:text-slate-400">Expected: </span>
+                            <span className="font-medium text-slate-800 dark:text-slate-200 break-words">
+                              {formatVal(entry.expected)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 dark:text-slate-400">Provided: </span>
+                            <span className="font-medium text-slate-800 dark:text-slate-200 break-words">
+                              {formatVal(entry.provided)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {Array.isArray(detail.claim.answers) && detail.claim.answers.length > 0
+                    ? detail.claim.answers
+                        .map((a) => `${a.question || 'Answer'}: ${a.answer || '—'}`)
+                        .join(' · ')
+                    : 'No verification answers submitted.'}
+                </p>
+              )}
             </div>
           </div>
 
