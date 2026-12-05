@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Bell } from 'lucide-react'
 import { Card } from '../components/common/Card'
+import { EmptyState } from '../components/common/EmptyState'
+import { SceneBackground } from '../components/common/SceneBackground'
 import { StatusBadge } from '../components/common/StatusBadge'
 import { api } from '../lib/api'
 
@@ -15,13 +17,18 @@ const STATUS_MESSAGES = {
 
 export default function NotificationsPage() {
   const [claims, setClaims] = useState([])
+  const [alerts, setAlerts] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
-    api.get('/claims/mine').then((res) => {
+    Promise.all([
+      api.get('/claims/mine').catch(() => ({ success: false, data: [] })),
+      api.get('/notifications').catch(() => ({ success: false, data: [] })),
+    ]).then(([claimsRes, alertsRes]) => {
       if (!active) return
-      if (res.success) setClaims(res.data || [])
+      if (claimsRes.success) setClaims(claimsRes.data || [])
+      if (alertsRes.success) setAlerts(alertsRes.data || [])
       setLoading(false)
     })
     return () => {
@@ -30,18 +37,38 @@ export default function NotificationsPage() {
   }, [])
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-4">
+    <div className="relative min-h-[calc(100vh-4rem)]">
+      <SceneBackground scene="quad" intensity="faint" />
+      <div className="relative z-10 max-w-4xl mx-auto p-6 space-y-4">
       <div className="flex items-center gap-2">
         <Bell className="h-5 w-5 text-primary-600 dark:text-primary-400" />
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Notifications</h1>
       </div>
+      {alerts.length > 0 && (
+        <Card title="Account & On-Behalf Alerts">
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            {alerts.map((n) => (
+              <div key={n.id} className="py-3 space-y-1">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">{n.title}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-300">{n.message}</p>
+                <p className="text-xs text-slate-400">{new Date(n.created_at).toLocaleString()}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       <Card>
         {loading ? (
           <p className="text-sm text-slate-500 dark:text-slate-400">Loading notifications...</p>
-        ) : claims.length === 0 ? (
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            No claim updates yet. Submit a claim or check Matches to get started.
-          </p>
+        ) : claims.length === 0 && alerts.length === 0 ? (
+          <EmptyState
+            title="No notifications yet"
+            description="Updates about your ownership claims and handovers will show up here."
+            actionLabel="View My Claims"
+            actionTo="/my-claims"
+            secondaryLabel="Browse Items"
+            secondaryTo="/browse"
+          />
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
             {claims.map((claim) => {
@@ -73,6 +100,7 @@ export default function NotificationsPage() {
           </div>
         )}
       </Card>
+      </div>
     </div>
   )
 }

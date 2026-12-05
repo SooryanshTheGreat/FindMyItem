@@ -24,6 +24,20 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: process.env.API_PROXY_TARGET || 'http://localhost:3001',
           changeOrigin: true,
+          configure(proxy) {
+            proxy.on('error', (_err, _req, res) => {
+              if (res && !res.headersSent) {
+                res.writeHead(503, { 'Content-Type': 'application/json' })
+                res.end(
+                  JSON.stringify({
+                    success: false,
+                    error: 'Cannot reach the server. If you are running locally, start it with npm run dev:all.',
+                    code: 'API_UNREACHABLE',
+                  })
+                )
+              }
+            })
+          },
         },
       },
     },

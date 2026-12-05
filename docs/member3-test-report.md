@@ -1,22 +1,17 @@
-# Member 3 Test Report (Canonical Schema Alignment)
+# Member 3 Test Report
 
-Executed against Member 1's canonical `supabase/schema.sql` + `20261129090000_member3_enum_values.sql` + `20261129090500_member3_canonical_alignment.sql` on the disposable Supabase project (`aws-0-ap-northeast-2.pooler.supabase.com:6543`).
+Executed against the freshly wiped and demo-seeded Supabase project (`aws-0-ap-northeast-2.pooler.supabase.com:6543`) after enforcing the 3-layer login wall, revoking item secret columns, and hardening uploads/API.
 
 ## Final PASS / FAIL Summary
 
-| Suite / Check | Result | Scope & Notes |
+| Suite / Check | Result | Observed Output Summary |
 | --- | --- | --- |
-| Canonical schema + both migrations (2x) | PASS | Fresh `public` schema -> `schema.sql` -> `090000` -> `090500` -> `090000` -> `090500` (idempotent, 0 errors). |
-| `npm run db:test` (SQL RPC tests) | PASS | `supabase/tests/member3_rpc_tests.sql` printed `ALL MEMBER 3 SQL RPC TESTS PASSED`. |
-| `npm run check` (lint, unit, build, secrets) | PASS | ESLint 0 errors/warnings; 9/9 unit files (`104/104` tests); `vite build` + `scan:secrets` PASS. |
-| `npm run smoke` (live API + Supabase) | PASS (16/16) | All 16 lifecycle/RBAC/OTP/lockout/reject/audit/error-hygiene checks passed on `:3002`. |
-| `REQUIRE_DB=1 npm run test:integration` | PASS (13/13) | All 13 real-Postgres concurrency/RPC/RLS/immutability/privilege tests passed (`5f` in `15740ms` with `60000ms` timeout and `RESET ROLE` + JWT cleanup). |
-| `profiles.role` protection (`5f` probe 7) | PASS | Authenticated `UPDATE public.profiles SET role = 'admin'` blocked by `profiles_protect_fields` trigger (`role` stayed `'member'`). |
-| `npm run test:e2e` | NOT RUN | Playwright E2E suite was not run in this round. |
-
-## Failure Triage (Real Bugs vs Out-of-Date Tests)
-
-- **Out-of-date tests**: `member3_rpc_tests.sql`, `tests/integration/member3.integration.test.js` (`4a` expected `'void'` vs `'pending'` on lock, `4e-2` moved `claimed` directly to `transferred`, uppercase enums/old columns), and `tests/member3.services.test.js` mock DB were written for the pre-canonical draft schema.
-- **Real bugs / setup gaps**:
-  - Backend services (`claimService.js`, `handoverService.js`, `inventoryService.js`, `auditService.js`), `server/index.js`, `src/pages/*.jsx`, `scripts/seed-demo.mjs`, and `scripts/smoke.mjs` still used uppercase role/status strings and legacy column names (`private_details`, `action_type`, `status` on claims/handovers, `reporter_id`, `date_reported`).
-  - Disposable DB `DROP SCHEMA public CASCADE` cleared Supabase's default `authenticated`/`service_role` table grants; restored explicit grants on `public` tables before running `5c`/`5f`.
+| `npm run db:wipe` | PASS | Guarded by `ALLOW_DESTRUCTIVE_DB_TESTS=1` + `RESET_CONFIRM_HOST`; wiped 9 tables + `item-images`, triggers `tgenabled: "O"`, `updateBlocked=true`, `deleteBlocked=true`. |
+| `npm run db:migrate` x2 | PASS | `[db-migrate] SUCCESS: 10 migration(s) executed cleanly.` on both runs. |
+| `npm run seed:demo` x2 | PASS | Idempotent seed: `profiles:9, items:28 (4 lost, 8 found in_stock, 16 returned), claims:17 (1 pending, 16 completed), handovers:16, points_events:16, audit_logs:97`. |
+| `npm run demo:reset` | PASS | `DEMO_RESET_SECONDS=4.03` — resets 4 lost + 8 found items & restores 1 pending wallet claim while leaving `audit_logs` & returned items untouched. |
+| `npm run db:test` | PASS | `[pg NOTICE] ALL MEMBER 3 SQL RPC TESTS PASSED` |
+| `REQUIRE_DB=1` `tests/integration --testTimeout=30000` | PASS (13/13) | All 13 concurrency, RPC, immutability, and privilege tests passed (`5c` verified `permission denied` on `hidden_details` & `original_photo_path`). |
+| `npm run smoke` | PASS (18/18) | Verified unauth `401` on all 11 GET routes, anon PostgREST `401`, RBAC, matching, OTP flow, lockout, reject reason, returned transition guards, and error hygiene. |
+| `npm run check` & `npm run lint:strict` | PASS | ESLint (standard & strict) 0 warnings; `11/11` test files (`113/113` tests); Vite build + `scan-dist-secrets PASS`. |
+| `npm audit --omit=dev` | 2 VULNS (BREAKING ONLY) | 1 moderate, 1 high in `react-router`/`react-router-dom@6` (only `react-router-dom@7.18.7` breaking upgrade available). |

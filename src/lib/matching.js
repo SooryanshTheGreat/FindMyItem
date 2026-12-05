@@ -10,6 +10,7 @@ const EXCLUDED_STATUSES = new Set([
   ITEM_STATUSES.RETURNED,
   ITEM_STATUSES.DISPOSED,
   ITEM_STATUSES.CLAIMED,
+  ITEM_STATUSES.REMOVED,
   // Not a canonical `item_status` value; kept as a defensive exclusion in case
   // legacy rows exported from the pre-Sprint-11 schema are ever scored.
   'transferred',

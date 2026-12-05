@@ -7,6 +7,7 @@ const {
   mockUpload,
   mockGetPublicUrl,
   mockRemove,
+  mockApiGet,
 } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
   mockStorageFrom: vi.fn(),
@@ -14,6 +15,7 @@ const {
   mockUpload: vi.fn(),
   mockGetPublicUrl: vi.fn(),
   mockRemove: vi.fn(),
+  mockApiGet: vi.fn(),
 }))
 
 vi.mock('../../lib/supabase.js', () => ({
@@ -21,6 +23,12 @@ vi.mock('../../lib/supabase.js', () => ({
     from: mockFrom,
     storage: { from: mockStorageFrom },
     auth: { getUser: mockGetUser },
+  },
+}))
+
+vi.mock('../../lib/api.js', () => ({
+  api: {
+    get: mockApiGet,
   },
 }))
 
@@ -122,10 +130,14 @@ describe('itemService', () => {
   })
 
   describe('validateImageFile', () => {
-    it('rejects empty, oversized, and non-image files; accepts valid PNG/JPEG', () => {
+    it('accepts valid JPEG, PNG, and WebP up to 5 MB and rejects GIF, PDF, empty, and >5 MB files', () => {
+      expect(validateImageFile(null).valid).toBe(false)
       expect(validateImageFile({ size: 0, type: 'image/png', name: 'a.png' }).valid).toBe(false)
       expect(validateImageFile({ size: MAX_IMAGE_SIZE_BYTES + 1, type: 'image/png', name: 'big.png' }).valid).toBe(false)
       expect(validateImageFile({ size: 1024, type: 'application/pdf', name: 'fake.png' }).valid).toBe(false)
+      expect(validateImageFile({ size: 1024, type: 'image/gif', name: 'anim.gif' }).valid).toBe(false)
+      expect(validateImageFile({ size: 2048, type: 'image/jpeg', name: 'ok.jpg' }).valid).toBe(true)
+      expect(validateImageFile({ size: 2048, type: 'image/png', name: 'ok.png' }).valid).toBe(true)
       expect(validateImageFile({ size: 2048, type: 'image/webp', name: 'ok.webp' }).valid).toBe(true)
     })
   })
@@ -220,19 +232,20 @@ describe('itemService', () => {
       }
     })
 
-    it('includes private_details in getMyItems and getItemPrivateDetails', async () => {
+    it('never queries hidden_details directly from supabase and routes getItemPrivateDetails via API', async () => {
       const myQuery = createQueryMock({ data: [], error: null, count: 0 })
-      const privQuery = createQueryMock({
+      mockFrom.mockReturnValueOnce(myQuery)
+      mockApiGet.mockResolvedValueOnce({
+        success: true,
         data: { id: 'item-1', [ITEM_OWNER_COLUMN]: 'user-123', [ITEM_COLUMNS.PRIVATE_DETAILS]: 'Sticker inside' },
-        error: null,
       })
-      mockFrom.mockReturnValueOnce(myQuery).mockReturnValueOnce(privQuery)
 
       await getMyItems('user-123')
-      await getItemPrivateDetails('item-1')
+      const privRes = await getItemPrivateDetails('item-1')
 
-      expect(myQuery.select.mock.calls[0][0]).toContain(ITEM_COLUMNS.PRIVATE_DETAILS)
-      expect(privQuery.select.mock.calls[0][0]).toContain(ITEM_COLUMNS.PRIVATE_DETAILS)
+      expect(myQuery.select.mock.calls[0][0]).not.toContain(ITEM_COLUMNS.PRIVATE_DETAILS)
+      expect(mockApiGet).toHaveBeenCalledWith('/items/item-1/private-details')
+      expect(privRes.data?.[ITEM_COLUMNS.PRIVATE_DETAILS]).toBe('Sticker inside')
     })
   })
 
@@ -276,6 +289,16 @@ describe('itemService', () => {
       const badStatus = await getItems({ status: 'NON_EXISTENT' })
       expect(badStatus.data).toBeNull()
       expect(badStatus.error.message).toContain('Invalid item status filter')
+
+      const activeQuery = createQueryMock({ data: [], error: null, count: 0 })
+      mockFrom.mockReturnValueOnce(activeQuery)
+      await getItems({ activeOnly: true })
+      expect(activeQuery.in).toHaveBeenCalledWith(ITEM_COLUMNS.STATUS, [
+        ITEM_STATUSES.REPORTED,
+        ITEM_STATUSES.IN_STOCK,
+        ITEM_STATUSES.IN_CUSTODY,
+        ITEM_STATUSES.CLAIMED,
+      ])
     })
   })
 

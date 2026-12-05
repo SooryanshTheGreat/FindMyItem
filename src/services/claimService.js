@@ -1,6 +1,7 @@
 import { enforceClaimRateLimit } from '../lib/rateLimiter.js'
 import { supabaseAdmin } from '../lib/supabaseAdmin.js'
 import { AUDIT_ACTIONS, createAuditLog } from './auditService.js'
+import { enrichItemsWithReporter } from './reporterDisplay.js'
 import {
   generateHandoverOtp,
   generateSecureOtp,
@@ -43,7 +44,7 @@ export const ADMIN_REVIEW_ACTIONS = Object.freeze({
 /**
  * Terminal item statuses for which claims are strictly prohibited.
  */
-const TERMINAL_ITEM_STATUSES = new Set(['transferred', 'disposed', 'returned'])
+const TERMINAL_ITEM_STATUSES = new Set(['transferred', 'disposed', 'returned', 'removed'])
 
 /**
  * Non-claimable item statuses (terminal statuses plus already claimed items).
@@ -327,10 +328,10 @@ export async function submitClaim({
       return errorResponse(rateLimit.reason, rateLimit.reason, ERROR_CODES.RATE_LIMITED)
     }
 
-    // 1. Validate item exists, is FOUND, and is not in a terminal or claimed state
+    // 1. Validate item exists, is FOUND, is not reported by claimant (or proxy-linked claimant), and is active
     const { data: item, error: itemError } = await supabaseAdmin
       .from('items')
-      .select('id, type, status, title')
+      .select('id, type, status, title, created_by, proxy_reporter_id')
       .eq('id', itemCheck.value)
       .single()
 
@@ -343,6 +344,26 @@ export async function submitClaim({
         'Claims can only be submitted for FOUND items.',
         'Claims can only be submitted for FOUND items.',
         ERROR_CODES.VALIDATION_ERROR
+      )
+    }
+
+    let isLinkedProxyOwner = false
+    if (item.proxy_reporter_id) {
+      const { data: proxyRow } = await supabaseAdmin
+        .from('proxy_reporters')
+        .select('linked_profile_id')
+        .eq('id', item.proxy_reporter_id)
+        .maybeSingle()
+      if (proxyRow?.linked_profile_id && proxyRow.linked_profile_id === claimantCheck.value) {
+        isLinkedProxyOwner = true
+      }
+    }
+
+    if ((item.created_by && item.created_by === claimantCheck.value) || isLinkedProxyOwner) {
+      return errorResponse(
+        'Reporters cannot claim items they submitted.',
+        'You cannot claim an item you reported.',
+        ERROR_CODES.UNAUTHORIZED
       )
     }
 
@@ -421,6 +442,9 @@ export async function submitClaim({
           'You already have an active claim for this item.',
           ERROR_CODES.DUPLICATE_CLAIM
         )
+      }
+      if (insertError.message && insertError.message.includes('In a hurry? Visit the campus desk.')) {
+        return errorResponse(insertError.message, insertError.message, ERROR_CODES.RATE_LIMITED)
       }
       return errorResponse(insertError, 'Failed to submit claim.', ERROR_CODES.DATABASE_ERROR)
     }
@@ -683,7 +707,7 @@ export async function listClaims({ reviewerId, status = null, limit = 50 } = {})
         admin_remarks,
         created_at,
         claimant:profiles!claimant_id (id, full_name, email, role),
-        item:items!item_id (id, title, category, brand, color, status, shelf_location, tag_number)
+        item:items!item_id (id, title, category, brand, color, status, shelf_location, tag_number, created_by, logged_by_staff_id, proxy_reporter_id, reporter_student_id)
       `)
       .order('created_at', { ascending: false })
       .limit(safeLimit)
@@ -697,7 +721,34 @@ export async function listClaims({ reviewerId, status = null, limit = 50 } = {})
       return errorResponse(error, 'Failed to list claims.', ERROR_CODES.DATABASE_ERROR)
     }
 
-    return successResponse(data || [])
+    const claims = data || []
+    const itemList = claims.map((c) => c.item).filter(Boolean)
+    const enrichedItems = await enrichItemsWithReporter(itemList, { isStaff: true })
+    const itemById = new Map(enrichedItems.map((it) => [it.id, it]))
+
+    const claimantIds = [...new Set(claims.map((c) => c.claimant_id).filter(Boolean))]
+    const rejected30dCounts = {}
+    if (claimantIds.length > 0) {
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+      const { data: rejectedRows } = await supabaseAdmin
+        .from('claims')
+        .select('claimant_id')
+        .eq('claim_status', CLAIM_STATUSES.REJECTED)
+        .in('claimant_id', claimantIds)
+        .gte('created_at', thirtyDaysAgo)
+
+      for (const row of rejectedRows || []) {
+        rejected30dCounts[row.claimant_id] = (rejected30dCounts[row.claimant_id] || 0) + 1
+      }
+    }
+
+    const enriched = claims.map((c) => ({
+      ...c,
+      item: c.item ? (itemById.get(c.item.id) || c.item) : null,
+      claimant_rejected_30d: rejected30dCounts[c.claimant_id] || 0,
+    }))
+
+    return successResponse(enriched)
   } catch (err) {
     return errorResponse(err, 'Unexpected error while listing claims.')
   }

@@ -2,11 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   ChevronDown,
+  CheckCircle2,
+  ClipboardList,
   FileText,
+  Home,
   LayoutDashboard,
   LogOut,
   Menu,
   Moon,
+  PlusCircle,
+  Search,
   Settings,
   Sparkles,
   Sun,
@@ -82,7 +87,7 @@ export default function Navbar() {
     try {
       await signOut()
       toast.success('Signed out')
-      navigate('/login', { replace: true })
+      navigate('/login', { replace: true, state: null })
     } catch (err) {
       toast.error(err?.message || 'Sign out failed')
     }
@@ -90,9 +95,9 @@ export default function Navbar() {
 
   const linkClass = (path) => {
     const active = location.pathname === path || (path !== '/' && location.pathname.startsWith(path))
-    return `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+    return `relative px-2 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${
       active
-        ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/70 dark:text-primary-300'
+        ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/70 dark:text-primary-300 after:absolute after:inset-x-2 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-primary-600 dark:after:bg-primary-400'
         : 'text-[#516266] hover:text-[#132A2E] hover:bg-[#F2EDE4] dark:text-[#9BA4AC] dark:hover:text-[#F3EFEA] dark:hover:bg-[#22272E]'
     }`
   }
@@ -103,7 +108,8 @@ export default function Navbar() {
   const reportActive = location.pathname === '/report-lost' || location.pathname === '/report-found'
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5]/95 dark:bg-[#121518]/95 backdrop-blur-md transition-colors duration-200">
+    <>
+    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[#faf6ee] dark:bg-[#0d171c] transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between gap-4">
           <Link
@@ -126,10 +132,13 @@ export default function Navbar() {
             </div>
           </Link>
 
-          {/* Primary Navigation (max 5 items per role) */}
+          {/* Primary Navigation */}
           <nav className="hidden md:flex items-center gap-1">
             <Link to="/browse" className={linkClass('/browse')}>
               Browse
+            </Link>
+            <Link to="/returned" className={linkClass('/returned')}>
+              Returned
             </Link>
 
             <div className="relative" ref={reportRef}>
@@ -200,7 +209,7 @@ export default function Navbar() {
                 to={isAdmin ? '/admin' : '/custodian/handover'}
                 className={linkClass(isAdmin ? '/admin' : '/custodian')}
               >
-                Admin
+                {isAdmin ? 'Admin' : 'Handover'}
               </Link>
             )}
           </nav>
@@ -241,7 +250,7 @@ export default function Navbar() {
                   <div
                     role="menu"
                     aria-label="Account menu"
-                    className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] shadow-lg py-2 z-50 animate-fade-up"
+                    className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border)] bg-white dark:bg-[#182932] shadow-lg py-2 z-50 animate-fade-up"
                   >
                     <div className="px-4 py-2.5 border-b border-[#E7E1D8] dark:border-[#2A3038]">
                       <p className="text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA] truncate">
@@ -362,7 +371,7 @@ export default function Navbar() {
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
               aria-label="Toggle navigation menu"
-              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E7E1D8] dark:border-[#2A3038] text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
+              className="md:hidden inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#E7E1D8] dark:border-[#2A3038] text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -373,32 +382,24 @@ export default function Navbar() {
       {mobileOpen && (
         <div className="md:hidden border-t border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#121518] px-4 py-3 space-y-2 animate-fade-up">
           <div className="grid grid-cols-2 gap-1.5">
-            <Link to="/browse" onClick={() => setMobileOpen(false)} className={linkClass('/browse')}>
+            <Link to="/browse" onClick={() => setMobileOpen(false)} className={`${linkClass('/browse')} min-h-[44px] inline-flex items-center`}>
               Browse
             </Link>
-            <Link to="/report-lost" onClick={() => setMobileOpen(false)} className={linkClass('/report-lost')}>
+            <Link to="/returned" onClick={() => setMobileOpen(false)} className={`${linkClass('/returned')} min-h-[44px] inline-flex items-center`}>
+              Returned
+            </Link>
+            <Link to="/report-lost" onClick={() => setMobileOpen(false)} className={`${linkClass('/report-lost')} min-h-[44px] inline-flex items-center`}>
               Report Lost
             </Link>
-            <Link to="/report-found" onClick={() => setMobileOpen(false)} className={linkClass('/report-found')}>
+            <Link to="/report-found" onClick={() => setMobileOpen(false)} className={`${linkClass('/report-found')} min-h-[44px] inline-flex items-center`}>
               Report Found
             </Link>
             <Link
               to="/leaderboard"
               onClick={() => setMobileOpen(false)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
                 location.pathname === '/leaderboard'
                   ? 'bg-accent-500 text-white'
-                  : 'bg-accent-50/70 text-accent-700 dark:bg-accent-500/15 dark:text-accent-400'
-              }`}
-            >
-              <Trophy className="h-3.5 w-3.5" />
-              Leaderboard
-            </Link>
-            <Link
-              to="/leaderboard"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
-                location.pathname === '/leaderboard'
-                  ? 'bg-accent-500 text-white shadow-sm'
                   : 'border border-accent-500/30 bg-accent-50/70 text-accent-700 hover:bg-accent-100 dark:border-accent-400/30 dark:bg-accent-500/15 dark:text-accent-400 dark:hover:bg-accent-500/25'
               }`}
             >
@@ -408,10 +409,10 @@ export default function Navbar() {
 
             {user && (
               <>
-                <Link to="/my-claims" onClick={() => setMobileOpen(false)} className={linkClass('/my-claims')}>
+                <Link to="/my-claims" onClick={() => setMobileOpen(false)} className={`${linkClass('/my-claims')} min-h-[44px] inline-flex items-center`}>
                   My Claims
                 </Link>
-                <Link to="/notifications" onClick={() => setMobileOpen(false)} className={linkClass('/notifications')}>
+                <Link to="/notifications" onClick={() => setMobileOpen(false)} className={`${linkClass('/notifications')} min-h-[44px] inline-flex items-center`}>
                   Notifications
                 </Link>
               </>
@@ -420,7 +421,7 @@ export default function Navbar() {
               <Link
                 to={isAdmin ? '/admin' : '/custodian/handover'}
                 onClick={() => setMobileOpen(false)}
-                className={linkClass(isAdmin ? '/admin' : '/custodian')}
+                className={`${linkClass(isAdmin ? '/admin' : '/custodian')} min-h-[44px] inline-flex items-center`}
               >
                 Admin
               </Link>
@@ -431,14 +432,14 @@ export default function Navbar() {
               <Link
                 to="/login"
                 onClick={() => setMobileOpen(false)}
-                className="flex-1 text-center rounded-lg border border-[#D6CFC4] dark:border-[#363D47] px-3 py-1.5 text-sm font-medium text-[#132A2E] dark:text-[#F3EFEA]"
+                className="flex-1 min-h-[44px] inline-flex items-center justify-center rounded-lg border border-[#D6CFC4] dark:border-[#363D47] px-3 py-1.5 text-sm font-medium text-[#132A2E] dark:text-[#F3EFEA]"
               >
                 Login
               </Link>
               <Link
                 to="/register"
                 onClick={() => setMobileOpen(false)}
-                className="flex-1 text-center rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-medium text-white"
+                className="flex-1 min-h-[44px] inline-flex items-center justify-center rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-medium text-white"
               >
                 Sign Up
               </Link>
@@ -446,6 +447,37 @@ export default function Navbar() {
           )}
         </div>
       )}
-    </header>
+      </header>
+      {user && (
+        <nav
+          aria-label="Mobile bottom navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border)] bg-[#faf6ee] dark:bg-[#0d171c] grid grid-cols-5"
+        >
+          {[
+            { to: '/', label: 'Home', Icon: Home },
+            { to: '/browse', label: 'Browse', Icon: Search },
+            { to: '/report-lost', label: 'Report', Icon: PlusCircle },
+            { to: '/my-claims', label: 'Claims', Icon: ClipboardList },
+            { to: '/returned', label: 'Returned', Icon: CheckCircle2 },
+          ].map(({ to, label, Icon }) => {
+            const active = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to)
+            return (
+              <Link
+                key={to}
+                to={to}
+                className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+                  active
+                    ? 'text-primary-600 dark:text-primary-400'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{label}</span>
+              </Link>
+            )
+          })}
+        </nav>
+      )}
+    </>
   )
 }

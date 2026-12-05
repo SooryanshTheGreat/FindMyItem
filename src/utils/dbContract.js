@@ -139,10 +139,13 @@ export const ITEM_TYPES = Object.freeze({
 
 export const ITEM_STATUSES = Object.freeze({
   REPORTED: 'reported',
+  IN_STOCK: 'in_stock',
   IN_CUSTODY: 'in_custody',
   CLAIMED: 'claimed',
   RETURNED: 'returned',
   DISPOSED: 'disposed',
+  TRANSFERRED: 'transferred',
+  REMOVED: 'removed',
 })
 
 /** Canonical `claim_status` enum values. */
@@ -175,11 +178,9 @@ export const ROLES = Object.freeze({
  */
 export const STORAGE_BUCKETS = Object.freeze({
   ITEM_IMAGES: 'item-images',
-  FOUND_ORIGINALS: 'found-item-originals',
 })
 
 export const ITEM_IMAGES_BUCKET = STORAGE_BUCKETS.ITEM_IMAGES
-export const FOUND_ORIGINALS_BUCKET = STORAGE_BUCKETS.FOUND_ORIGINALS
 
 /* -------------------------------------------------------------------------- */
 /* Normalizers                                                                 */

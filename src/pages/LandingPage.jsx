@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowRight,
   Camera,
-  EyeOff,
   MapPin,
   PackageSearch,
   RefreshCw,
+  Search,
   ShieldCheck,
 } from 'lucide-react'
+import { ART_SCENES } from '../assets/art/manifest.js'
+import { ScrollReveal, SkeletonBlock } from '../components/common/MotionPrimitives'
 import { useAuth } from '../contexts/AuthContext'
 import { getFoundItems, getItems } from '../services/itemService.js'
 import { computeBadges, getLeaderboard, getMyPointsEvents } from '../services/recognitionService.js'
 import { ITEM_COLUMNS, ITEM_STATUSES } from '../utils/dbContract.js'
 import { StatusBadge } from '../components/common/StatusBadge'
 import { CollectorCard } from '../components/common/CollectorCard'
+import { SceneBackground } from '../components/common/SceneBackground'
+import { CategoryIcon } from '../components/common/CategoryIcon'
 
 function formatRelativeTime(dateInput) {
   if (!dateInput) return 'Recently'
@@ -51,6 +55,8 @@ const HOW_IT_WORKS = [
 
 export default function LandingPage() {
   const { user, profile } = useAuth()
+  const navigate = useNavigate()
+  const [heroSearch, setHeroSearch] = useState('')
   const [recentFound, setRecentFound] = useState([])
   const [returnedCount, setReturnedCount] = useState(0)
   const [myEvents, setMyEvents] = useState([])
@@ -62,10 +68,16 @@ export default function LandingPage() {
     setLoading(true)
     setError('')
     const [foundRes, returnedRes, lbRes, evRes] = await Promise.all([
-      getFoundItems({ pageSize: 6, sortBy: ITEM_COLUMNS.CREATED_AT, sortOrder: 'desc' }),
+      getFoundItems({
+        pageSize: 6,
+        sortBy: ITEM_COLUMNS.CREATED_AT,
+        sortOrder: 'desc',
+        requirePhoto: true,
+        activeOnly: true,
+      }),
       getItems({ status: ITEM_STATUSES.RETURNED, pageSize: 50 }),
       getLeaderboard('all'),
-      user ? getMyPointsEvents() : Promise.resolve({ data: [], error: null }),
+      user?.id ? getMyPointsEvents(user.id) : Promise.resolve({ data: [], error: null }),
     ])
 
     if (foundRes.error) {
@@ -125,10 +137,18 @@ export default function LandingPage() {
   }, [user, myEvents, profile?.full_name, topFinder])
 
   return (
-    <div className="space-y-20 pb-20">
+    <div className="relative space-y-20 pb-20">
+      <SceneBackground scene="quad" intensity="faint" />
       {/* Hero — Left-aligned, warm editorial whitespace */}
-      <section className="border-b border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#121518]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
+      <section className="relative overflow-hidden border-b border-[#e2dacb] dark:border-[#273c47] bg-[#faf6ee]/80 dark:bg-[#0d171c]/80">
+        <SceneBackground
+          scene="robot"
+          intensity="hero"
+          eager
+          position="absolute"
+          imageClassName="object-cover object-right"
+        />
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
           <div className="grid lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-7 space-y-6 animate-fade-up">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-500">
@@ -138,31 +158,72 @@ export default function LandingPage() {
                 Lost something on campus? Let&apos;s bring it back.
               </h1>
               <p className="text-base sm:text-lg text-[#516266] dark:text-[#9BA4AC] max-w-2xl leading-relaxed">
-                Post a missing item or log something you picked up in a lecture hall. Photos stay
-                privacy-blurred until ownership is checked at the desk.
+                Post a missing item or log something you picked up in a lecture hall. Ownership is
+                verified at the desk with your private details and an OTP handover.
               </p>
 
-              <div className="flex flex-wrap gap-3 pt-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const q = heroSearch.trim()
+                  navigate(q ? `/browse?search=${encodeURIComponent(q)}` : '/browse')
+                }}
+                className="flex items-center gap-2 max-w-xl"
+              >
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[var(--text-muted)]" />
+                  <input
+                    type="search"
+                    value={heroSearch}
+                    onChange={(e) => setHeroSearch(e.target.value)}
+                    aria-label="Search lost and found items"
+                    placeholder="Search earbuds, ID card, bottle, location..."
+                    className="w-full min-h-[44px] rounded-xl border border-[var(--input)] bg-[var(--surface-raised)] pl-10 pr-4 py-2.5 text-sm text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="btn-press min-h-[44px] rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary-700"
+                >
+                  Search
+                </button>
+              </form>
+
+              <div className="flex flex-wrap gap-3 pt-1">
                 <Link
                   to="/report-lost"
-                  className="inline-flex items-center gap-2.5 rounded-xl bg-primary-600 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-primary-700 transition-all hover:-translate-y-0.5"
+                  className="btn-press inline-flex items-center gap-2.5 rounded-xl bg-primary-600 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-primary-700 transition-all hover:-translate-y-0.5"
                 >
                   I lost something
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link
                   to="/report-found"
-                  className="inline-flex items-center gap-2.5 rounded-xl bg-accent-500 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-accent-600 transition-all hover:-translate-y-0.5"
+                  className="btn-press inline-flex items-center gap-2.5 rounded-xl bg-accent-500 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-accent-600 transition-all hover:-translate-y-0.5"
                 >
                   I found something
                   <Camera className="h-4 w-4" />
                 </Link>
                 <Link
                   to="/browse"
-                  className="inline-flex items-center gap-2 rounded-xl border border-[#D6CFC4] dark:border-[#363D47] bg-white dark:bg-[#1A1E23] px-5 py-3.5 text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
+                  className="btn-press inline-flex items-center gap-2 rounded-xl border border-[#D6CFC4] dark:border-[#363D47] bg-white dark:bg-[#1A1E23] px-5 py-3.5 text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
                 >
                   Browse all items
                 </Link>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-2" aria-label="Quick categories">
+                {['Bags', 'Books', 'Bottles', 'Electronics', 'Audio', 'Keys'].map((cat, idx) => (
+                  <Link
+                    key={cat}
+                    to={`/browse?search=${encodeURIComponent(cat)}`}
+                    className="icon-bob inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] hover:border-primary-500"
+                    style={{ '--bob-i': idx }}
+                  >
+                    <CategoryIcon category={cat} size={22} />
+                    <span>{cat}</span>
+                  </Link>
+                ))}
               </div>
             </div>
 
@@ -215,7 +276,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Recently Found Items — Photo-first with privacy blur */}
+      {/* Recently Found Items */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
@@ -223,7 +284,7 @@ export default function LandingPage() {
               Recently found around campus
             </h2>
             <p className="text-sm text-[#516266] dark:text-[#9BA4AC]">
-              Photos are softly blurred to keep identifying marks private. Open an item to claim it.
+              Browse recently reported found items. Open an item to claim it at the desk.
             </p>
           </div>
           <Link
@@ -238,10 +299,7 @@ export default function LandingPage() {
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {Array.from({ length: 6 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="h-80 rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-[#F2EDE4]/70 dark:bg-[#1A1E23] animate-pulse"
-              />
+              <SkeletonBlock key={idx} className="h-80 rounded-2xl" />
             ))}
           </div>
         ) : error ? (
@@ -285,25 +343,31 @@ export default function LandingPage() {
                   key={item.id}
                   className="group flex flex-col overflow-hidden rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] shadow-sm hover:shadow-md transition-all duration-200 hover:-translate-y-0.5"
                 >
-                  <div className="relative h-52 w-full overflow-hidden bg-[#F2EDE4] dark:bg-[#22272E]">
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F2EDE4] dark:bg-[#22272E]">
                     {photoUrl ? (
                       <img
                         src={photoUrl}
                         alt={item.title}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover blur-md scale-110 pointer-events-none select-none"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-[#516266] dark:text-[#9BA4AC]">
-                        <Camera className="h-8 w-8 opacity-40" />
+                      <div className="flex h-full w-full items-center justify-center bg-[#f2ede4] dark:bg-[#142229]">
+                        <CategoryIcon category={item.category} size={64} />
                       </div>
                     )}
                     <div className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-[#132A2E]/80 text-[#FAF8F5] px-2.5 py-1 text-[11px] font-medium">
-                      <EyeOff className="h-3 w-3" />
-                      Privacy blur
+                      Found
                     </div>
                     <div className="absolute top-3 right-3">
                       <StatusBadge status={String(item.status || 'reported').toLowerCase()} />
                     </div>
+                    {photoUrl && (
+                      <div className="absolute bottom-2 inset-x-2 rounded-lg bg-[#132A2E]/80 px-2.5 py-1 text-center text-[11px] font-medium text-[#FAF8F5]">
+                        Photo hidden to protect the owner
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
@@ -335,7 +399,8 @@ export default function LandingPage() {
         )}
       </section>
 
-      {/* How it works (3 steps, left-aligned) + Brag-worthy Share Card */}
+      {/* How it works (3 steps, left-aligned) + Bench illustration + Brag-worthy Share Card */}
+      <ScrollReveal>
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid lg:grid-cols-12 gap-8 items-start">
           {/* 3-step How It Works */}
@@ -347,6 +412,16 @@ export default function LandingPage() {
               <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
                 Three calm steps to a verified handover
               </h2>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[#faf4e8] dark:bg-[#132128]">
+              <img
+                src={ART_SCENES.bench.widths[640].webp}
+                alt="Park bench with misplaced backpack, diary, bottle, phone and headphones"
+                loading="lazy"
+                decoding="async"
+                className="h-44 w-full object-cover opacity-90 dark:opacity-80"
+              />
             </div>
 
             <div className="space-y-4">
@@ -383,6 +458,7 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+      </ScrollReveal>
     </div>
   )
 }

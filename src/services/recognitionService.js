@@ -23,10 +23,12 @@ export async function setLeaderboardOptIn(optIn) {
   return { data, error }
 }
 
-export async function getMyPointsEvents() {
+export async function getMyPointsEvents(userId) {
+  if (!userId) return { data: [], error: null }
   const { data, error } = await supabase
     .from('points_events')
     .select('id, user_id, item_id, handover_id, points, reason, note, revoked_at, created_at')
+    .eq('user_id', userId)
     .order('created_at', { ascending: false })
   return { data: data || [], error }
 }

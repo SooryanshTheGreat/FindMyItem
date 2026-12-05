@@ -78,7 +78,14 @@ export async function checkRegistrationIdAvailable(studentId) {
   const { data, error } = await supabase.rpc('check_registration_id_available', {
     p_student_id: String(studentId || '').trim(),
   })
-  if (error) throw new AuthError('checkRegistrationIdAvailable', error)
+  // Anon callers have no schema public RPC grants after DB lockdown; `handle_new_user()`
+  // trigger still enforces student_id uniqueness authoritatively during signUp().
+  if (error) {
+    if (error.code === '42501' || /permission denied/i.test(error.message || '')) {
+      return true
+    }
+    throw new AuthError('checkRegistrationIdAvailable', error)
+  }
   return Boolean(data)
 }
 

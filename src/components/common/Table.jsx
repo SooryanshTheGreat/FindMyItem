@@ -1,61 +1,78 @@
-
 import { cn } from '../../utils'
 
 /**
- * Table component for displaying data
+ * Responsive data table: sticky header on desktop (`md+`) with quick row fade,
+ * and stacked mobile cards (`< md`) so narrow viewports never overflow.
  */
-export const Table = ({ 
-  headers, 
-  rows, 
+export const Table = ({
+  headers,
+  rows,
   className = '',
   striped = true,
-  compact = false
+  compact = false,
 }) => {
   const tableClass = cn(
-    'min-w-full divide-y divide-slate-200 dark:divide-slate-800 rounded-lg overflow-hidden',
+    'min-w-full divide-y divide-[var(--border)] rounded-lg',
     className
   )
 
-  const theadClass = cn(
-    'bg-slate-50 dark:bg-slate-900/60',
-    striped && 'divide-y dark:divide-slate-800',
-  )
-
-  const tbodyClass = cn(
-    compact && 'text-sm',
-  )
-
   return (
-    <div className="overflow-x-auto">
-      <table className={tableClass}>
-        <thead className={theadClass}>
-          <tr>
-            {headers.map((header, i) => (
-              <th key={i} className={cn(
-                'px-6 py-3 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider',
-                striped && 'border-b border-slate-200 dark:border-slate-800'
-              )}>
-                {header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-          {rows.map((row, i) => (
-            <tr key={i} className={cn(
-              'transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40',
-              striped && i % 2 === 0 && 'bg-slate-50/50 dark:bg-slate-900/25',
-              tbodyClass
-            )}>
-              {headers.map((header, j) => (
-                <td key={j} className="px-6 py-3 text-sm text-slate-700 dark:text-slate-300">
+    <div>
+      {/* Mobile card layout (< md) */}
+      <div className="space-y-3 md:hidden">
+        {rows.map((row, i) => (
+          <div
+            key={i}
+            className="animate-fade-up rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-4 space-y-2 shadow-sm"
+          >
+            {headers.map((header, j) => (
+              <div key={j} className="flex items-start justify-between gap-3 text-sm">
+                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] shrink-0">
+                  {header}
+                </span>
+                <div className="text-right text-[var(--text)] break-words min-w-0">
                   {row[header]}
-                </td>
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {/* Desktop table with sticky header (md+) */}
+      <div className="hidden md:block max-h-[34rem] overflow-auto">
+        <table className={tableClass}>
+          <thead className="sticky top-0 z-10 bg-[var(--muted)] border-b border-[var(--border)]">
+            <tr>
+              {headers.map((header, i) => (
+                <th
+                  key={i}
+                  className="px-4 py-3 text-left text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider whitespace-nowrap"
+                >
+                  {header}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className={cn('divide-y divide-[var(--border)]', compact && 'text-sm')}>
+            {rows.map((row, i) => (
+              <tr
+                key={i}
+                className={cn(
+                  'animate-fade-up transition-colors hover:bg-[var(--muted)]/60',
+                  striped && i % 2 === 0 && 'bg-[var(--muted)]/25'
+                )}
+              >
+                {headers.map((header, j) => (
+                  <td key={j} className="px-4 py-3 text-sm text-[var(--text)]">
+                    {row[header]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

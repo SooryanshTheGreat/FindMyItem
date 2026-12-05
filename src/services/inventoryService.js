@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '../lib/supabaseAdmin.js'
 import { AUDIT_ACTIONS, createAuditLog } from './auditService.js'
+import { enrichItemsWithReporter } from './reporterDisplay.js'
 import {
   ERROR_CODES,
   errorResponse,
@@ -22,12 +23,14 @@ export const INVENTORY_STATUSES = Object.freeze({
   RETURNED: 'returned',
   TRANSFERRED: 'transferred',
   DISPOSED: 'disposed',
+  REMOVED: 'removed',
 })
 
 const TERMINAL_STATUSES = new Set([
   INVENTORY_STATUSES.RETURNED,
   INVENTORY_STATUSES.TRANSFERRED,
   INVENTORY_STATUSES.DISPOSED,
+  INVENTORY_STATUSES.REMOVED,
 ])
 
 const ALLOWED_INVENTORY_SORT_FIELDS = new Set([
@@ -679,7 +682,7 @@ export async function listInventory(filters = {}) {
       .select(
         `
         id, type, category, title, description, color, brand, location,
-        status, tag_number, shelf_location, custodian_id, created_by, date_lost_or_found, created_at,
+        status, tag_number, shelf_location, custodian_id, created_by, logged_by_staff_id, proxy_reporter_id, reporter_student_id, date_lost_or_found, created_at,
         custodian:profiles!custodian_id (id, full_name, email),
         reporter:profiles!created_by (id, full_name, email)
       `,
@@ -705,9 +708,10 @@ export async function listInventory(filters = {}) {
       return errorResponse(error, 'Failed to list inventory items.', ERROR_CODES.DATABASE_ERROR)
     }
 
+    const enrichedData = await enrichItemsWithReporter(data || [], { isStaff: true })
     const totalCount = count ?? 0
     const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / pagination.pageSize)
-    return successResponse(data || [], undefined, {
+    return successResponse(enrichedData, undefined, {
       count: totalCount,
       page: pagination.page,
       pageSize: pagination.pageSize,

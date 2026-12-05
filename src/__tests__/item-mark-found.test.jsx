@@ -7,6 +7,7 @@ import ItemDetailPage from '../pages/items/ItemDetailPage'
 const mockGetItemById = vi.fn()
 const mockGetItemPrivateDetails = vi.fn()
 const mockUpdateItemStatus = vi.fn()
+const mockApiGet = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastError = vi.fn()
 
@@ -17,6 +18,12 @@ let mockAuthState = {
 
 vi.mock('../demo/demoAuth.js', () => ({
   useAuth: () => mockAuthState,
+}))
+
+vi.mock('../lib/api.js', () => ({
+  api: {
+    get: (...args) => mockApiGet(...args),
+  },
 }))
 
 vi.mock('../services/itemService.js', () => ({
@@ -53,6 +60,7 @@ describe('ItemDetailPage Mark as Found', () => {
       role: 'MEMBER',
     }
     mockGetItemPrivateDetails.mockResolvedValue({ data: null, error: null })
+    mockApiGet.mockResolvedValue({ success: true, data: [] })
   })
 
   it('shows Mark as Found for owner of a reported lost item and updates to returned on confirm', async () => {
@@ -155,5 +163,34 @@ describe('ItemDetailPage Mark as Found', () => {
       expect(mockToastSuccess).not.toHaveBeenCalled()
     })
     expect(screen.getByRole('button', { name: /Mark as Found/i })).toBeTruthy()
+  })
+
+  it('shows Claim this item on active in_stock found item for non-reporter and View your claim if active claim exists', async () => {
+    mockAuthState = {
+      user: { id: 'member-2', email: 'claimant@demo.local' },
+      role: 'MEMBER',
+    }
+    mockGetItemById.mockResolvedValue({
+      data: {
+        id: 'found-1',
+        type: 'found',
+        category: 'Other',
+        title: 'Black umbrella',
+        status: 'in_stock',
+        created_by: 'finder-1',
+      },
+      error: null,
+    })
+    mockApiGet.mockResolvedValueOnce({ success: true, data: [] })
+
+    renderDetail('found-1')
+    expect(await screen.findByRole('button', { name: /Claim this item/i })).toBeTruthy()
+
+    mockApiGet.mockResolvedValueOnce({
+      success: true,
+      data: [{ id: 'claim-1', item_id: 'found-1', claim_status: 'pending' }],
+    })
+    renderDetail('found-1')
+    expect(await screen.findByRole('button', { name: /View your claim/i })).toBeTruthy()
   })
 })

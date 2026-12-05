@@ -42,6 +42,7 @@ where type = 'found'
   and original_photo_path is null;
 
 -- Keep items_public_view exposing ONLY photo_url (blurred thumb for found, public for lost)
+-- and hide leftover test fixtures or @test.local / @e2e.local reporters from public feeds.
 create or replace view public.items_public_view
 as
 select
@@ -49,7 +50,10 @@ select
   i.color, i.brand, i.photo_url, i.date_lost_or_found, i.location,
   i.status, i.created_by, i.created_at, i.updated_at,
   i.reward_amount_inr, i.reward_note, i.reward_status
-from public.items i;
+from public.items i
+left join public.profiles p on p.id = i.created_by
+where i.title !~* '^Fixture Item'
+  and coalesce(p.email, '') !~* '@(test|e2e)\.local$';
 
 grant select on public.items_public_view to anon, authenticated;
 
@@ -129,15 +133,19 @@ begin
     return true;
   end if;
 
+  -- Only a claimant whose claim is APPROVED or later (never PENDING) may view the sharp original.
   return exists (
     select 1
-    from public.photo_reveals pr
-    join public.claims c on c.id = pr.claim_id
-    where pr.item_id = p_item_id
-      and pr.claimant_id = p_user_id
+    from public.claims c
+    where c.item_id = p_item_id
       and c.claimant_id = p_user_id
-      and pr.expires_at > now()
-      and pr.claimant_response <> 'denied'
+      and c.claim_status in ('approved', 'completed')
+      and not exists (
+        select 1
+        from public.photo_reveals pr
+        where pr.claim_id = c.id
+          and pr.claimant_response = 'denied'
+      )
   );
 end;
 $$;

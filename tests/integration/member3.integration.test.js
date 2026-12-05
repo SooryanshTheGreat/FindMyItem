@@ -465,8 +465,17 @@ describeDb('Member 3 Real PostgreSQL Integration, Concurrency & Privilege Tests'
       const handovers = await conn.query(`SELECT handover_code_hash FROM public.handovers LIMIT 1`)
       expect(handovers.rows).toHaveLength(0)
 
-      const hidden = await conn.query(`SELECT hidden_details FROM public.items WHERE id = $1`, [ids.item])
-      expect(hidden.rows).toHaveLength(0)
+      await conn.query('SAVEPOINT sp_secret_probe')
+      await expect(
+        conn.query(`SELECT hidden_details FROM public.items WHERE id = $1`, [ids.item])
+      ).rejects.toThrow(/permission denied/i)
+      await conn.query('ROLLBACK TO SAVEPOINT sp_secret_probe')
+
+      await conn.query('SAVEPOINT sp_orig_probe')
+      await expect(
+        conn.query(`SELECT original_photo_path FROM public.items WHERE id = $1`, [ids.item])
+      ).rejects.toThrow(/permission denied/i)
+      await conn.query('ROLLBACK TO SAVEPOINT sp_orig_probe')
       await conn.query('ROLLBACK')
 
       await conn.query('BEGIN')
@@ -623,6 +632,138 @@ describeDb('Member 3 Real PostgreSQL Integration, Concurrency & Privilege Tests'
       expect(validInsert.rows[0].claim_status).toBe('pending')
     } finally {
       await resetSessionState(conn)
+      await conn.end()
+    }
+  }, 60000)
+
+  it('6. Anti-abuse DB limits: 6th/hr & duplicate & 4th claim blocked, 2 reports ok, ADMIN exempt, removed hidden + audited', async () => {
+    const ids = await seedFixture()
+    const conn = await openSeparateConnection()
+    const runAs = async (uid, fn) => {
+      await conn.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: uid, role: 'authenticated' })])
+      await conn.query(`SET LOCAL ROLE authenticated`)
+      const r = await fn()
+      await conn.query(`RESET ROLE`)
+      return r
+    }
+
+    try {
+      await conn.query('BEGIN')
+
+      // (a) Normal user with 2 reports is not blocked
+      for (let i = 1; i <= 2; i++) {
+        await runAs(ids.member1, () =>
+          conn.query(
+            `INSERT INTO public.items (type, category, title, description, location, created_by)
+             VALUES ('lost', 'Keys', $1, 'Silver key ring with blue tag', $2, $3)`,
+            [`Dorm Key ${i}`, `Block ${i}`, ids.member1]
+          )
+        )
+      }
+
+      // (b) Duplicate (same user + title + category + location within 24h) is rejected
+      await conn.query('SAVEPOINT sp_dup')
+      let dupMsg = ''
+      try {
+        await runAs(ids.member1, () =>
+          conn.query(
+            `INSERT INTO public.items (type, category, title, description, location, created_by)
+             VALUES ('lost', 'Keys', 'Dorm Key 1', 'Duplicate report description test', 'Block 1', $1)`,
+            [ids.member1]
+          )
+        )
+      } catch (e) {
+        dupMsg = e.message
+        await conn.query('ROLLBACK TO SAVEPOINT sp_dup')
+        await conn.query('RESET ROLE')
+      }
+      expect(dupMsg).toMatch(/Duplicate report.*In a hurry\? Visit the campus desk\./i)
+
+      // (c) 3 more reports (total 5) succeed; 6th report within an hour is blocked with friendly message
+      for (let i = 3; i <= 5; i++) {
+        await runAs(ids.member1, () =>
+          conn.query(
+            `INSERT INTO public.items (type, category, title, description, location, created_by)
+             VALUES ('lost', 'Keys', $1, 'Silver key ring with blue tag', $2, $3)`,
+            [`Dorm Key ${i}`, `Block ${i}`, ids.member1]
+          )
+        )
+      }
+      await conn.query('SAVEPOINT sp_sixth')
+      let sixthMsg = ''
+      try {
+        await runAs(ids.member1, () =>
+          conn.query(
+            `INSERT INTO public.items (type, category, title, description, location, created_by)
+             VALUES ('lost', 'Keys', 'Dorm Key 6', 'Sixth report within one hour test', 'Block 6', $1)`,
+            [ids.member1]
+          )
+        )
+      } catch (e) {
+        sixthMsg = e.message
+        await conn.query('ROLLBACK TO SAVEPOINT sp_sixth')
+        await conn.query('RESET ROLE')
+      }
+      expect(sixthMsg).toMatch(/limit of 5 reports per hour.*In a hurry\? Visit the campus desk\./i)
+
+      // (d) ADMIN is exempt (6 reports in <1 min succeed)
+      const adminItems = []
+      for (let i = 1; i <= 6; i++) {
+        const res = await runAs(ids.admin, () =>
+          conn.query(
+            `INSERT INTO public.items (type, category, title, description, location, status, created_by)
+             VALUES ('found', 'Electronics', $1, 'Admin exempt found item description', $2, 'in_stock', $3) RETURNING id`,
+            [`Admin Exempt Item ${i}`, `Desk ${i}`, ids.admin]
+          )
+        )
+        adminItems.push(res.rows[0].id)
+      }
+      expect(adminItems).toHaveLength(6)
+
+      // (e) 4th simultaneous active claim is blocked
+      for (let i = 0; i < 3; i++) {
+        await conn.query(
+          `INSERT INTO public.claims (item_id, claimant_id, claim_status, verification_notes)
+           VALUES ($1, $2, 'pending', 'Claim answer test')`,
+          [adminItems[i], ids.member1]
+        )
+      }
+      await conn.query('SAVEPOINT sp_fourth_claim')
+      let fourthClaimMsg = ''
+      try {
+        await conn.query(
+          `INSERT INTO public.claims (item_id, claimant_id, claim_status, verification_notes)
+           VALUES ($1, $2, 'pending', 'Fourth active claim test')`,
+          [adminItems[3], ids.member1]
+        )
+      } catch (e) {
+        fourthClaimMsg = e.message
+        await conn.query('ROLLBACK TO SAVEPOINT sp_fourth_claim')
+      }
+      expect(fourthClaimMsg).toMatch(/3 active claims.*In a hurry\? Visit the campus desk\./i)
+
+      // (f) Removing item as spam/fake sets status='removed', excludes from active Browse/matches, and writes audit row
+      await conn.query(
+        `SELECT public.update_inventory_status_atomically($1, 'removed'::public.item_status, $2, 'Spam test item', NULL)`,
+        [adminItems[4], ids.admin]
+      )
+      const removedCheck = await conn.query(`SELECT status::text FROM public.items WHERE id = $1`, [adminItems[4]])
+      expect(removedCheck.rows[0].status).toBe('removed')
+      const browseCheck = await conn.query(
+        `SELECT id FROM public.items_public_view WHERE id = $1 AND status IN ('reported', 'in_stock', 'in_custody', 'claimed')`,
+        [adminItems[4]]
+      )
+      expect(browseCheck.rowCount).toBe(0)
+      const auditCheck = await conn.query(
+        `SELECT action::text, details FROM public.audit_logs WHERE entity_id = $1 AND action = 'item_status_changed' ORDER BY created_at DESC LIMIT 1`,
+        [adminItems[4]]
+      )
+      expect(auditCheck.rowCount).toBe(1)
+      expect(auditCheck.rows[0].details?.new_status).toBe('removed')
+      expect(auditCheck.rows[0].details?.spam_removed).toBe(true)
+
+      await conn.query('ROLLBACK')
+    } finally {
       await conn.end()
     }
   }, 60000)

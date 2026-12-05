@@ -1003,4 +1003,14 @@ describe('Member 3 Unit Tests (Mocked DB)', () => {
       warnSpy.mockRestore()
     }
   })
+
+  it('blocks a reporter from claiming their own found item', async () => {
+    const ownClaimRes = await claimService.submitClaim({
+      itemId: UUIDS.itemStock,
+      claimantId: UUIDS.custodian,
+      answers: { answer: 'Orange cat' },
+    })
+    expect(ownClaimRes.success).toBe(false)
+    expect(ownClaimRes.code).toBe(ERROR_CODES.UNAUTHORIZED)
+  })
 })

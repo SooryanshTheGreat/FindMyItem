@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Search, AlertCircle, RotateCcw, PackageOpen, Camera, EyeOff, MapPin, SlidersHorizontal } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Search, AlertCircle, RotateCcw, MapPin, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
+import { useAuth } from '../../contexts/AuthContext'
+import { api } from '../../lib/api'
 import { getItems } from '../../services/itemService.js'
 import { ITEM_COLUMNS, ITEM_TYPES } from '../../utils/dbContract.js'
 import { Button } from '../common/Button'
 import { Card } from '../common/Card'
+import { CategoryIcon } from '../common/CategoryIcon'
+import { EmptyState } from '../common/EmptyState'
+import { SceneBackground } from '../common/SceneBackground'
 import { StatusBadge } from '../common/StatusBadge'
+import { ReporterLine } from './ReporterLine'
 
 function formatRelativeTime(dateInput) {
   if (!dateInput) return 'Recently'
@@ -53,8 +59,12 @@ const CATEGORIES = [
  */
 export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
   const navigate = useNavigate()
-  const [searchText, setSearchText] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const { role } = useAuth()
+  const isStaff = ['admin', 'custodian'].includes(String(role || '').toLowerCase())
+  const [searchParams] = useSearchParams()
+  const initialSearch = searchParams.get('search') || ''
+  const [searchText, setSearchText] = useState(initialSearch)
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch)
   const [filters, setFilters] = useState(INITIAL_FILTERS)
   const [page, setPage] = useState(1)
 
@@ -82,6 +92,8 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
 
     const { data, error, count } = await getItems({
       ...filters,
+      activeOnly: true,
+      hideStaleLost: true,
       search: debouncedSearch,
       page,
       pageSize,
@@ -100,8 +112,30 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
       return
     }
 
-    setItems(data || [])
-    setTotalCount(Number.isFinite(count) ? count : (data || []).length)
+    let mergedItems = data || []
+    try {
+      const apiRes = await api.get('/items').catch(() => null)
+      if (apiRes?.success && Array.isArray(apiRes.data)) {
+        const byId = new Map(apiRes.data.map((r) => [r.id, r]))
+        mergedItems = mergedItems.map((it) => {
+          const extra = byId.get(it.id)
+          return extra
+            ? {
+                ...it,
+                reported_by_name: extra.reported_by_name,
+                reported_by_student_id_masked: extra.reported_by_student_id_masked,
+                reported_by_student_id: extra.reported_by_student_id,
+                logged_by_staff_name: extra.logged_by_staff_name,
+              }
+            : it
+        })
+      }
+    } catch {
+      // Non-blocking enrichment
+    }
+
+    setItems(mergedItems)
+    setTotalCount(Number.isFinite(count) ? count : mergedItems.length)
   }, [debouncedSearch, filters, page, pageSize])
 
   useEffect(() => {
@@ -132,14 +166,16 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-fade-up">
+    <div className="relative min-h-[calc(100vh-4rem)]">
+      <SceneBackground scene="quad" intensity="faint" />
+      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-fade-up">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-display text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
             Browse campus items
           </h1>
           <p className="text-sm text-[#516266] dark:text-[#9BA4AC]">
-            Scroll through reported belongings. Photos are softly blurred for privacy until verified.
+            Active lost and found reports across campus. Returned and closed items appear under Returned items.
           </p>
         </div>
         {!loading && (
@@ -147,6 +183,36 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
             {totalCount} {totalCount === 1 ? 'item' : 'items'}
           </span>
         )}
+      </div>
+
+      {/* Lost / Found tabs */}
+      <div className="flex items-center gap-2 border-b border-[#E7E1D8] dark:border-[#2A3038] pb-3" role="tablist" aria-label="Filter by report type">
+        {[
+          { value: '', label: 'All items' },
+          { value: ITEM_TYPES.FOUND, label: 'Found' },
+          { value: ITEM_TYPES.LOST, label: 'Lost' },
+        ].map((tab) => {
+          const active = filters.type === tab.value
+          return (
+            <button
+              key={tab.label}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setFilters((prev) => ({ ...prev, type: tab.value }))
+                setPage(1)
+              }}
+              className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+                active
+                  ? 'bg-primary-600 text-white shadow-sm'
+                  : 'border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] text-[#516266] dark:text-[#9BA4AC] hover:text-[#132A2E] dark:hover:text-[#F3EFEA]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
       </div>
 
       {/* Quick category chips */}
@@ -161,13 +227,14 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
                 setFilters((prev) => ({ ...prev, category: cat }))
                 setPage(1)
               }}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                 active
                   ? 'bg-primary-600 text-white'
-                  : 'border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] text-[#516266] dark:text-[#9BA4AC] hover:text-[#132A2E] dark:hover:text-[#F3EFEA]'
+                  : 'border border-[#e2dacb] dark:border-[#273c47] bg-[var(--surface)] text-[#4b5d61] dark:text-[#a6b7bf] hover:text-[#132a2e] dark:hover:text-[#f3efea]'
               }`}
             >
-              {cat || 'All categories'}
+              {cat && <CategoryIcon category={cat} size={18} />}
+              <span>{cat || 'All categories'}</span>
             </button>
           )
         })}
@@ -230,9 +297,9 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
           >
             <option value="">All Statuses</option>
             <option value="REPORTED">Reported</option>
+            <option value="IN_STOCK">In Stock</option>
             <option value="IN_CUSTODY">In Custody</option>
             <option value="CLAIMED">Claimed</option>
-            <option value="RETURNED">Returned</option>
           </select>
 
           <input
@@ -298,52 +365,62 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
           </Button>
         </Card>
       ) : loading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, idx) => (
-            <Card key={idx} className="h-44 animate-pulse bg-slate-100 dark:bg-slate-800/60 p-4" />
+            <div key={idx} className="skeleton-shimmer h-72 rounded-2xl bg-[#e7e1d8]/75 dark:bg-[#1e313b]/80" />
           ))}
         </div>
       ) : items.length === 0 ? (
-        <Card className="p-8 text-center">
-          <PackageOpen className="mx-auto mb-2 h-8 w-8 text-slate-400 dark:text-slate-500" />
-          <h3 className="text-base font-medium text-slate-900 dark:text-white">No items match your search</h3>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Try clearing filters or broadening your search terms.
-          </p>
-          <Button variant="secondary" size="sm" onClick={resetFilters} className="mt-4">
-            Clear All Filters
-          </Button>
-        </Card>
+        <EmptyState
+          title="No items match your search"
+          description="Try clearing filters or broadening your search terms."
+          category={filters.category}
+          actionLabel="Clear All Filters"
+          onAction={resetFilters}
+        />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {items.map((item) => {
+            {items.map((item, idx) => {
               const photo = item.photo_url || item.image_url
               const createdAt = item[ITEM_COLUMNS.CREATED_AT] || item[ITEM_COLUMNS.DATE_REPORTED]
+              const isFound = String(item.type || '').toLowerCase() === ITEM_TYPES.FOUND
+              const isClaimable = isFound && ['reported', 'in_stock', 'in_custody'].includes(String(item.status || '').toLowerCase())
               return (
                 <article
                   key={item.id}
-                  className="group hover-lift flex flex-col overflow-hidden rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] shadow-sm hover:shadow-md"
+                  style={{ '--stagger-i': idx % 9 }}
+                  className="stagger-item group hover-lift flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] shadow-sm"
                 >
-                  <div className="relative h-52 w-full overflow-hidden bg-[#F2EDE4] dark:bg-[#22272E]">
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F2EDE4] dark:bg-[#22272E]">
                     {photo ? (
                       <img
                         src={photo}
                         alt={item.title}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        loading="lazy"
+                        decoding="async"
+                        className={`h-full w-full object-cover transition-transform duration-300 ${
+                          String(item.type || '').toLowerCase() === ITEM_TYPES.FOUND
+                            ? 'blur-md scale-110 pointer-events-none select-none'
+                            : 'group-hover:scale-105'
+                        }`}
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-[#516266] dark:text-[#9BA4AC]">
-                        <Camera className="h-8 w-8 opacity-40" />
+                      <div className="flex h-full w-full items-center justify-center bg-[#f2ede4] dark:bg-[#142229]">
+                        <CategoryIcon category={item.category} size={64} />
                       </div>
                     )}
                     <div className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-[#132A2E]/80 text-[#FAF8F5] px-2.5 py-1 text-[11px] font-medium capitalize">
-                      <EyeOff className="h-3 w-3" />
                       {item.type}
                     </div>
                     <div className="absolute top-3 right-3">
                       <StatusBadge status={(item.status || 'reported').toLowerCase()} />
                     </div>
+                    {photo && String(item.type || '').toLowerCase() === ITEM_TYPES.FOUND && (
+                      <div className="absolute bottom-2 inset-x-2 rounded-lg bg-[#132A2E]/80 px-2.5 py-1 text-center text-[11px] font-medium text-[#FAF8F5]">
+                        Photo hidden to protect the owner
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
@@ -358,6 +435,7 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
                       <h4 className="text-lg font-semibold text-[#132A2E] dark:text-[#F3EFEA] line-clamp-1">
                         {item.title}
                       </h4>
+                      <ReporterLine item={item} isStaff={isStaff} className="line-clamp-1" />
                       {Number(item[ITEM_COLUMNS.REWARD_AMOUNT]) > 0 && (
                         <p className="inline-block rounded-full bg-accent-50 dark:bg-accent-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-accent-700 dark:text-accent-400">
                           Reward offered: Rs {item[ITEM_COLUMNS.REWARD_AMOUNT]}
@@ -365,14 +443,26 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
                       )}
                     </div>
 
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      onClick={() => handleViewItem(item)}
-                    >
-                      Inspect item
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1 min-h-[44px]"
+                        onClick={() => handleViewItem(item)}
+                      >
+                        Inspect item
+                      </Button>
+                      {isClaimable && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="min-h-[44px] md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100 transition-opacity"
+                          onClick={() => navigate(`/claim/${item.id}`)}
+                        >
+                          Claim this item
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </article>
               )
@@ -406,6 +496,7 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
           )}
         </>
       )}
+      </div>
     </div>
   )
 }

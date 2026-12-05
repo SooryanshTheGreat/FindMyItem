@@ -5,8 +5,10 @@ import AdminLayout from '../components/layout/AdminLayout'
 import { Button } from '../components/common/Button'
 import { Card } from '../components/common/Card'
 import { Input } from '../components/common/Input'
+import { SuccessCheckmark } from '../components/common/MotionPrimitives'
 import { StatusBadge } from '../components/common/StatusBadge'
 import { Table } from '../components/common/Table'
+import { formatReporterText } from '../components/items/ReporterLine'
 import { api } from '../lib/api'
 
 const STATUS_OPTIONS = ['', 'pending', 'approved', 'admin_review', 'completed', 'rejected']
@@ -20,7 +22,6 @@ export default function ClaimsManagement() {
   const [issuedOtp, setIssuedOtp] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [revealing, setRevealing] = useState(false)
 
   const loadClaims = useCallback(async () => {
     setLoading(true)
@@ -74,6 +75,17 @@ export default function ClaimsManagement() {
       setIssuedOtp(null)
       toast.success(`Claim ${action}ed`)
     }
+    setDetail((prev) =>
+      prev && prev.claim
+        ? {
+            ...prev,
+            claim: {
+              ...prev.claim,
+              claim_status: action === 'approve' ? 'approved' : 'rejected',
+            },
+          }
+        : prev
+    )
     await loadClaims()
     await openVerificationPanel(selectedId, { preserveOtp: action === 'approve' })
   }
@@ -109,8 +121,26 @@ export default function ClaimsManagement() {
   const headers = ['ID', 'Item', 'Claimant', 'Status', 'Created', 'Action']
   const rows = claims.map((c) => ({
     ID: c.id.slice(0, 8),
-    Item: c.item?.title || c.item_id,
-    Claimant: c.claimant?.full_name || c.claimant?.email || c.claimant_id,
+    Item: (
+      <div>
+        <div className="font-medium">{c.item?.title || c.item_id}</div>
+        {c.item && (
+          <div className="text-xs text-[var(--text-muted)]">
+            {formatReporterText(c.item, { isStaff: true })}
+          </div>
+        )}
+      </div>
+    ),
+    Claimant: (
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{c.claimant?.full_name || c.claimant?.email || c.claimant_id}</span>
+        {(c.claimant_rejected_30d || 0) >= 3 && (
+          <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 px-2 py-0.5 text-[11px] font-semibold">
+            3+ rejected claims in 30 days
+          </span>
+        )}
+      </div>
+    ),
     Status: <StatusBadge status={String(c.claim_status || '').toLowerCase()} />,
     Created: new Date(c.created_at).toLocaleString(),
     Action: (
@@ -119,19 +149,6 @@ export default function ClaimsManagement() {
       </Button>
     ),
   }))
-
-  const handleRevealPhoto = async () => {
-    if (!selectedId || revealing) return
-    setRevealing(true)
-    const res = await api.post(`/admin/claims/${selectedId}/reveal-photo`, {})
-    setRevealing(false)
-    if (!res.success) {
-      toast.error(res.error || 'Could not reveal photo to claimant.')
-      return
-    }
-    toast.success('Photo revealed to claimant for 24 hours')
-    await openVerificationPanel(selectedId, { preserveOtp: true })
-  }
 
   return (
     <AdminLayout>
@@ -153,9 +170,12 @@ export default function ClaimsManagement() {
 
       {issuedOtp && (
         <Card className="border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-950/30" title="One-Time Handover OTP (Shown Once)">
-          <p className="text-sm text-green-900 dark:text-green-200">
-            Claim <code>{issuedOtp.claimId}</code> approved. Provide this OTP to the claimant in person:
-          </p>
+          <div className="flex items-center gap-3 mb-2">
+            <SuccessCheckmark size={36} />
+            <p className="text-sm text-green-900 dark:text-green-200">
+              Claim <code>{issuedOtp.claimId}</code> approved. Provide this OTP to the claimant in person:
+            </p>
+          </div>
           <p className="mt-2 text-3xl font-mono font-bold tracking-widest text-green-800 dark:text-green-300">
             {issuedOtp.otp}
           </p>
@@ -286,62 +306,6 @@ export default function ClaimsManagement() {
           </div>
 
           <div className="mt-4 space-y-3">
-            {detail.claim.claim_status === 'pending' && detail.claim.item?.type === 'found' && (
-              <div className="rounded-xl border border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#121518] p-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5 text-xs">
-                  <p className="font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
-                    Controlled Photo Reveal
-                  </p>
-                  {(() => {
-                    const reveal = detail.photo_reveal
-                    const minScore = detail.revealMinScore ?? 50
-                    const score = Number(detail.verification?.evaluation?.matchScore ?? 0)
-                    if (reveal) {
-                      const statusText =
-                        reveal.claimant_response === 'confirmed'
-                          ? 'Confirmed by claimant'
-                          : reveal.claimant_response === 'denied'
-                            ? 'Denied by claimant'
-                            : 'Waiting for claimant response'
-                      return (
-                        <p className="text-[#516266] dark:text-[#9BA4AC]">
-                          Status: <strong>{statusText}</strong> (expires{' '}
-                          {new Date(reveal.expires_at).toLocaleString()})
-                        </p>
-                      )
-                    }
-                    if (score < minScore) {
-                      return (
-                        <p className="text-amber-700 dark:text-amber-300">
-                          Disabled: ownership score ({score}%) is below the {minScore}% threshold.
-                        </p>
-                      )
-                    }
-                    return (
-                      <p className="text-[#516266] dark:text-[#9BA4AC]">
-                        Score meets {minScore}% threshold. You may reveal the original photo for 24h.
-                      </p>
-                    )
-                  })()}
-                </div>
-
-                {!detail.photo_reveal && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={
-                      revealing ||
-                      Number(detail.verification?.evaluation?.matchScore ?? 0) <
-                        (detail.revealMinScore ?? 50)
-                    }
-                    onClick={handleRevealPhoto}
-                  >
-                    {revealing ? 'Revealing...' : 'Reveal photo to claimant'}
-                  </Button>
-                )}
-              </div>
-            )}
-
             <Input
               label="Reviewer Remarks (required for rejection)"
               value={remarks}
@@ -352,13 +316,7 @@ export default function ClaimsManagement() {
               {detail.claim.claim_status === 'pending' && (
                 <>
                   <Button
-                    disabled={
-                      busy ||
-                      Boolean(
-                        detail.photo_reveal &&
-                          detail.photo_reveal.claimant_response !== 'confirmed'
-                      )
-                    }
+                    disabled={busy}
                     onClick={() => handleReview('approve')}
                   >
                     Approve &amp; Issue OTP
@@ -366,11 +324,6 @@ export default function ClaimsManagement() {
                   <Button disabled={busy} variant="danger" onClick={() => handleReview('reject')}>
                     Reject Claim
                   </Button>
-                  {detail.photo_reveal && detail.photo_reveal.claimant_response !== 'confirmed' && (
-                    <span className="text-xs text-amber-700 dark:text-amber-300">
-                      Approve disabled until claimant confirms the revealed photo.
-                    </span>
-                  )}
                 </>
               )}
               {detail.claim.claim_status === 'admin_review' && (

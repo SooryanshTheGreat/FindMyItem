@@ -78,18 +78,6 @@ async function createAndSignInUser(role, prefix) {
 }
 
 async function main() {
-  try {
-    const health = await fetch(`${API_BASE}/api/health`)
-    const healthJson = await health.json()
-    if (!health.ok || !healthJson?.ok) {
-      throw new Error(`Unexpected health response (${health.status})`)
-    }
-    record('Server health check', true, API_BASE)
-  } catch (err) {
-    record('Server health check', false, `${err.message}. Start server with: npm run dev:server`)
-    process.exit(1)
-  }
-
   const createdUserIds = []
   const createdItemIds = []
   let otp1
@@ -97,9 +85,59 @@ async function main() {
 
   try {
     const claimant = await createAndSignInUser('member', 'claimant')
+    const manualClaimant = await createAndSignInUser('member', 'manual')
     const custodian = await createAndSignInUser('custodian', 'custodian')
     const admin = await createAndSignInUser('admin', 'admin')
-    createdUserIds.push(claimant.id, custodian.id, admin.id)
+    createdUserIds.push(claimant.id, manualClaimant.id, custodian.id, admin.id)
+
+    try {
+      const healthUnauth = await apiCall('/api/health')
+      if (healthUnauth.status !== 200 || !healthUnauth.body?.ok) {
+        throw new Error(`Unexpected health response (unauth=${healthUnauth.status})`)
+      }
+      record('Server health check returns 200 without auth', true, `${API_BASE} (unauth=200)`)
+    } catch (err) {
+      record('Server health check returns 200 without auth', false, `${err.message}. Start server with: npm run dev:all`)
+      process.exit(1)
+    }
+
+    // Verify protected GET API routes return 401 with no token
+    const getRoutes = [
+      '/api/auth/me',
+      '/api/items',
+      '/api/items/00000000-0000-0000-0000-000000000000/questions',
+      '/api/items/00000000-0000-0000-0000-000000000000/photo',
+      '/api/matches?lostItemId=00000000-0000-0000-0000-000000000000',
+      '/api/claims/mine',
+      '/api/admin/claims',
+      '/api/admin/claims/00000000-0000-0000-0000-000000000000',
+      '/api/admin/inventory',
+      '/api/admin/audit',
+      '/api/admin/dashboard',
+    ]
+    const getStatuses = []
+    for (const r of getRoutes) {
+      const res = await apiCall(r)
+      getStatuses.push(`${r}=${res.status}`)
+    }
+    const allGet401 = getStatuses.every((entry) => entry.endsWith('=401'))
+    record('Every GET /api route returns 401 with no token', allGet401, `${getRoutes.length} routes checked`)
+
+    // Verify PostgREST with ANON key cannot read profiles, items, claims, or audit_logs
+    const anonTables = ['profiles', 'items', 'claims', 'audit_logs']
+    const anonStatuses = []
+    for (const tbl of anonTables) {
+      const pgRes = await fetch(`${SUPABASE_URL}/rest/v1/${tbl}?select=id&limit=1`, {
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+      })
+      anonStatuses.push(`${tbl}=${pgRes.status}`)
+    }
+    const allAnonBlocked = anonStatuses.every((s) => s.endsWith('=401') || s.endsWith('=403'))
+    record(
+      'PostgREST anon key cannot read profiles, items, claims, or audit_logs',
+      allAnonBlocked,
+      anonStatuses.join(', ')
+    )
 
     const today = new Date().toISOString().slice(0, 10)
     const { data: insertedItems, error: itemErr } = await supabaseAdmin
@@ -162,10 +200,25 @@ async function main() {
           shelf_location: 'Shelf-A3',
           hidden_details: JSON.stringify({ secret_answer: '7744' }),
         },
+        {
+          type: 'found',
+          category: 'Accessories',
+          title: 'Smoke Manual Claim Watch',
+          description: 'Fourth test unit for manual claim with no lost report',
+          color: 'Silver',
+          location: 'Cafeteria',
+          date_lost_or_found: today,
+          created_by: custodian.id,
+          custodian_id: custodian.id,
+          status: 'in_stock',
+          tag_number: `SMK-${crypto.randomBytes(3).toString('hex')}`,
+          shelf_location: 'Shelf-A4',
+          hidden_details: JSON.stringify({ secret_answer: 'Seiko' }),
+        },
       ])
       .select('id, type, title')
 
-    if (itemErr || !insertedItems || insertedItems.length !== 4) {
+    if (itemErr || !insertedItems || insertedItems.length !== 5) {
       throw new Error(`Failed seeding test items: ${itemErr?.message || 'insert mismatch'}`)
     }
 
@@ -173,7 +226,8 @@ async function main() {
     const foundItem1 = insertedItems[1]
     const foundItem2 = insertedItems[2]
     const foundItem3 = insertedItems[3]
-    createdItemIds.push(lostItem.id, foundItem1.id, foundItem2.id, foundItem3.id)
+    const foundItem4 = insertedItems[4]
+    createdItemIds.push(lostItem.id, foundItem1.id, foundItem2.id, foundItem3.id, foundItem4.id)
 
     // 1. Unauthenticated call returns 401
     const unauthRes = await apiCall(`/api/matches?lostItemId=${lostItem.id}`)
@@ -183,13 +237,15 @@ async function main() {
     const forbiddenRes = await apiCall('/api/admin/claims', { token: claimant.token })
     record('Claimant calling admin route returns 403', forbiddenRes.status === 403, `HTTP ${forbiddenRes.status}`)
 
-    // 3. Matching returns expected High match
+    // 3. Member with own LOST report gets 200 from GET /api/matches + High match
+    const myLostRes = await apiCall('/api/items?type=LOST&mine=1&open=1', { token: claimant.token })
+    const ownLostListed = (myLostRes.body?.data || []).some((i) => i.id === lostItem.id)
     const matchRes = await apiCall(`/api/matches?lostItemId=${lostItem.id}`, { token: claimant.token })
     const topMatch = (matchRes.body?.data || []).find((m) => m.item?.id === foundItem1.id)
     record(
-      'Matching returns expected High match',
-      matchRes.status === 200 && topMatch?.confidence === 'High' && topMatch.score >= 70,
-      topMatch ? `confidence=${topMatch.confidence}, score=${topMatch.score}` : 'match not found'
+      'Member with own LOST report gets 200 from GET /api/matches',
+      myLostRes.status === 200 && ownLostListed && matchRes.status === 200 && topMatch?.confidence === 'High' && topMatch.score >= 70,
+      topMatch ? `HTTP ${matchRes.status}, confidence=${topMatch.confidence}, score=${topMatch.score}` : `HTTP ${matchRes.status}`
     )
 
     // 4. Claim submits
@@ -360,6 +416,33 @@ async function main() {
       'Moving returned item back to in_stock fails',
       revertReturnedRes.status === 409 && revertReturnedRes.body?.code === 'INVALID_TRANSITION',
       `HTTP ${revertReturnedRes.status}, code=${revertReturnedRes.body?.code}`
+    )
+
+    // 14. Manual claim from item page with NO lost report succeeds
+    const manualQuestionsRes = await apiCall(`/api/items/${foundItem4.id}/questions`, {
+      token: manualClaimant.token,
+    })
+    const manualClaimRes = await apiCall('/api/claims', {
+      method: 'POST',
+      token: manualClaimant.token,
+      body: { itemId: foundItem4.id, answers: { secret_answer: 'Seiko' } },
+    })
+    record(
+      'Manual claim from item page with NO lost report succeeds',
+      manualQuestionsRes.status === 200 && manualClaimRes.status === 201 && Boolean(manualClaimRes.body?.data?.id),
+      `questions=${manualQuestionsRes.status}, claim=${manualClaimRes.status}`
+    )
+
+    // 15. Reporter claiming their own FOUND item is blocked
+    const selfClaimRes = await apiCall('/api/claims', {
+      method: 'POST',
+      token: custodian.token,
+      body: { itemId: foundItem4.id, answers: { secret_answer: 'Seiko' } },
+    })
+    record(
+      'Reporter claiming their own FOUND item is blocked',
+      selfClaimRes.status === 403 && selfClaimRes.body?.code === 'UNAUTHORIZED',
+      `HTTP ${selfClaimRes.status}, code=${selfClaimRes.body?.code}`
     )
 
     // 14. Audit rows exist for approval, rejection, handover, lockout with no plaintext OTP anywhere

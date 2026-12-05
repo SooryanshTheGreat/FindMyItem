@@ -6,6 +6,7 @@ import { Card } from '../components/common/Card'
 import { Input } from '../components/common/Input'
 import { StatusBadge } from '../components/common/StatusBadge'
 import { Table } from '../components/common/Table'
+import { formatReporterText } from '../components/items/ReporterLine'
 import { api } from '../lib/api'
 
 const INVENTORY_STATUS_OPTIONS = [
@@ -17,6 +18,7 @@ const INVENTORY_STATUS_OPTIONS = [
   'returned',
   'disposed',
   'transferred',
+  'removed',
 ]
 
 const TRANSITION_TARGETS = ['in_custody', 'in_stock', 'disposed', 'transferred']
@@ -35,6 +37,8 @@ export default function InventoryManagement() {
   const [targetStatus, setTargetStatus] = useState('in_stock')
   const [remarks, setRemarks] = useState('')
   const [transferDestination, setTransferDestination] = useState('')
+  const [spamItem, setSpamItem] = useState(null)
+  const [spamReason, setSpamReason] = useState('')
   const [updating, setUpdating] = useState(false)
 
   const loadInventory = useCallback(async () => {
@@ -81,28 +85,78 @@ export default function InventoryManagement() {
     await loadInventory()
   }
 
-  const headers = ['Title', 'Tag', 'Category', 'Shelf', 'Status', 'Action']
-  const rows = items.map((item) => ({
-    Title: item.title,
-    Tag: item.tag_number || '-',
-    Category: item.category || '-',
-    Shelf: item.shelf_location || '-',
-    Status: <StatusBadge status={String(item.status || '').toLowerCase()} />,
-    Action: (
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          setSelectedItem(item)
-          setTargetStatus(item.status === 'reported' ? 'in_custody' : 'in_stock')
-          setRemarks('')
-          setTransferDestination('')
-        }}
-      >
-        Update Status
-      </Button>
-    ),
-  }))
+  const handleRemoveSpam = async () => {
+    if (!spamItem) return
+    const reason = spamReason.trim()
+    if (!reason) {
+      toast.error('Please provide a reason for removing this item.')
+      return
+    }
+    setUpdating(true)
+    const res = await api.post(`/admin/inventory/${spamItem.id}/status`, {
+      status: 'removed',
+      remarks: reason,
+    })
+    setUpdating(false)
+    if (!res.success) {
+      toast.error(res.error || 'Failed to remove item')
+      return
+    }
+    toast.success('Item removed as spam/fake and logged to audit trail')
+    setSpamItem(null)
+    setSpamReason('')
+    await loadInventory()
+  }
+
+  const headers = ['Title', 'Reporter', 'Tag', 'Category', 'Shelf', 'Status', 'Action']
+  const rows = items.map((item) => {
+    const isTerminal = ['returned', 'disposed', 'transferred', 'removed'].includes(
+      String(item.status || '').toLowerCase()
+    )
+    return {
+      Title: item.title,
+      Reporter: (
+        <span className="text-xs text-[var(--text-muted)]">
+          {formatReporterText(item, { isStaff: true })}
+        </span>
+      ),
+      Tag: item.tag_number || '-',
+      Category: item.category || '-',
+      Shelf: item.shelf_location || '-',
+      Status: <StatusBadge status={String(item.status || '').toLowerCase()} />,
+      Action: (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setSpamItem(null)
+              setSelectedItem(item)
+              setTargetStatus(item.status === 'reported' ? 'in_custody' : 'in_stock')
+              setRemarks('')
+              setTransferDestination('')
+            }}
+          >
+            Update Status
+          </Button>
+          {!isTerminal && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-red-300 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950/40"
+              onClick={() => {
+                setSelectedItem(null)
+                setSpamItem(item)
+                setSpamReason('')
+              }}
+            >
+              Remove as spam/fake
+            </Button>
+          )}
+        </div>
+      ),
+    }
+  })
 
   return (
     <AdminLayout>
@@ -151,6 +205,27 @@ export default function InventoryManagement() {
           </div>
         </div>
       </Card>
+
+      {spamItem && (
+        <Card title={`Remove as spam/fake: ${spamItem.title}`}>
+          <div className="space-y-4">
+            <Input
+              label="Reason (required) *"
+              value={spamReason}
+              onChange={(e) => setSpamReason(e.target.value)}
+              placeholder="e.g. Duplicate spam posting / fake test report"
+            />
+            <div className="flex gap-2">
+              <Button variant="danger" onClick={handleRemoveSpam} loading={updating}>
+                Confirm Remove
+              </Button>
+              <Button variant="secondary" onClick={() => setSpamItem(null)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {selectedItem && (
         <Card title={`Transition Status: ${selectedItem.title}`}>

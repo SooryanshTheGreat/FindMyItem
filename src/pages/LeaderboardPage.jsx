@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Award, Crown, Flame, Medal, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Card } from '../components/common/Card'
+import { CountUpNumber, SkeletonBlock } from '../components/common/MotionPrimitives'
+import { SceneBackground } from '../components/common/SceneBackground'
 import {
   CollectorCard,
   RANK_TIERS,
@@ -79,7 +81,7 @@ export default function LeaderboardPage() {
     setError('')
     const [lbRes, evRes] = await Promise.all([
       getLeaderboard(period),
-      user ? getMyPointsEvents() : Promise.resolve({ data: [], error: null }),
+      user?.id ? getMyPointsEvents(user.id) : Promise.resolve({ data: [], error: null }),
     ])
     if (lbRes.error) {
       setError(lbRes.error.message || 'Could not load leaderboard.')
@@ -130,8 +132,14 @@ export default function LeaderboardPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-fade-up">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
+      <div className="relative overflow-hidden rounded-2xl border border-[#e2dacb] dark:border-[#273c47] bg-[var(--surface)] p-5 sm:p-6 flex flex-wrap items-end justify-between gap-4">
+        <SceneBackground
+          scene="robot"
+          intensity="soft"
+          position="absolute"
+          imageClassName="object-cover object-right"
+        />
+        <div className="relative z-10 space-y-1">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-500">
             Campus Karma &amp; Ranks
           </p>
@@ -143,7 +151,7 @@ export default function LeaderboardPage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-1">
+        <div className="relative z-10 inline-flex rounded-xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-1">
           <button
             type="button"
             onClick={() => setPeriod('month')}
@@ -261,7 +269,7 @@ export default function LeaderboardPage() {
                   </div>
                 </div>
                 <p className="font-display text-2xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
-                  {entry.points}{' '}
+                  <CountUpNumber value={entry.points} />{' '}
                   <span className="text-xs font-sans font-normal text-[#516266] dark:text-[#9BA4AC]">
                     pts
                   </span>
@@ -277,7 +285,7 @@ export default function LeaderboardPage() {
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-12 rounded-xl bg-[#F2EDE4] dark:bg-[#22272E] animate-pulse" />
+              <SkeletonBlock key={i} className="h-12 rounded-xl" />
             ))}
           </div>
         ) : error ? (

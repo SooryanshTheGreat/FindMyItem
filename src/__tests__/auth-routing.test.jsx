@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import App from '../App.jsx'
 import * as authService from '../services/authService.js'
@@ -45,6 +45,10 @@ function renderAt(path) {
 describe('AuthProvider + RequireRole routing across roles and loading states', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    cleanup()
   })
 
   it('shows loading indicator while session/profile is loading and never redirects early to /unauthorized', async () => {
@@ -117,5 +121,20 @@ describe('AuthProvider + RequireRole routing across roles and loading states', (
     await waitFor(() => {
       expect(screen.getByText(/Admin & Custodian Overview/i)).toBeTruthy()
     })
+  })
+
+  it('redirects /, /browse, and /item/:id to /login when logged out and renders no protected nav or landing data', async () => {
+    authService.getSession.mockResolvedValue(null)
+
+    for (const protectedPath of ['/', '/browse', '/item/test-123']) {
+      const { unmount } = renderAt(protectedPath)
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: /Sign In/i })).toBeTruthy()
+      })
+      expect(screen.queryByText(/Lost something on campus/i)).toBeNull()
+      expect(screen.queryByText(/Recently found around campus/i)).toBeNull()
+      expect(screen.queryByRole('link', { name: /^Browse$/i })).toBeNull()
+      unmount()
+    }
   })
 })

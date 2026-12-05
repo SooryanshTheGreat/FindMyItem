@@ -14,17 +14,17 @@ import {
   Share2,
   ShieldAlert,
   Award,
-  EyeOff,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '../../demo/demoAuth.js'
+import { api } from '../../lib/api.js'
+import { formatReporterText } from '../../components/items/ReporterLine'
 import {
   getItemById,
   getItemPrivateDetails,
   updateItemStatus,
 } from '../../services/itemService.js'
 import { updateRewardStatus } from '../../services/recognitionService.js'
-import { api } from '../../lib/api.js'
 import { shareOrDownloadCard } from '../../utils/shareCardCanvas.js'
 import {
   ITEM_COLUMNS,
@@ -66,8 +66,9 @@ export function ItemDetailPage() {
   const { user, role } = useAuth()
 
   const [item, setItem] = useState(null)
-  const [signedPhotoUrl, setSignedPhotoUrl] = useState('')
   const [privateDetails, setPrivateDetails] = useState(null)
+  const [activeClaim, setActiveClaim] = useState(null)
+  const [signedPhotoUrl, setSignedPhotoUrl] = useState('')
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
@@ -103,6 +104,8 @@ export function ItemDetailPage() {
     setNotFound(false)
     setErrorMessage('')
     setPrivateDetails(null)
+    setActiveClaim(null)
+    setSignedPhotoUrl('')
 
     const { data, error } = await getItemById(id)
     if (reqId !== requestIdRef.current) return
@@ -125,20 +128,9 @@ export function ItemDetailPage() {
     }
 
     setItem(data)
-    setSignedPhotoUrl('')
     setLoading(false)
 
-    // Load sharp 60s signed original only if authorized (reporter, staff, or active reveal)
-    if (user?.id && data.type === ITEM_TYPES.FOUND) {
-      api.get(`/items/${data.id}/photo-url`).then((photoRes) => {
-        if (reqId !== requestIdRef.current) return
-        if (photoRes.success && photoRes.data?.url) {
-          setSignedPhotoUrl(photoRes.data.url)
-        }
-      })
-    }
-
-    // Only load private verification details for the reporter or Custodian/Admin
+    // Load private verification details (staff/reporter) and any existing active claim by this user
     if (user?.id) {
       const isReporter = data[ITEM_OWNER_COLUMN] && user.id === data[ITEM_OWNER_COLUMN]
       const isStaff = resolvedRole === ROLES.ADMIN || resolvedRole === ROLES.CUSTODIAN
@@ -149,6 +141,39 @@ export function ItemDetailPage() {
           setPrivateDetails(privRes.data[ITEM_COLUMNS.PRIVATE_DETAILS])
         }
       }
+      let canRevealPhoto = isReporter || isStaff
+      if (data.type === ITEM_TYPES.FOUND && !isReporter) {
+        const claimsRes = await api.get('/claims/mine').catch(() => null)
+        if (reqId !== requestIdRef.current) return
+        if (claimsRes?.success && Array.isArray(claimsRes.data)) {
+          const activeMatch = claimsRes.data.find(
+            (c) =>
+              c.item_id === data.id &&
+              ['pending', 'approved', 'admin_review'].includes(String(c.claim_status || '').toLowerCase())
+          )
+          setActiveClaim(activeMatch || null)
+          const revealedMatch = claimsRes.data.find(
+            (c) =>
+              c.item_id === data.id &&
+              ['approved', 'completed'].includes(String(c.claim_status || '').toLowerCase())
+          )
+          if (revealedMatch) canRevealPhoto = true
+        }
+      }
+      if (data.type === ITEM_TYPES.FOUND && canRevealPhoto && (data[ITEM_COLUMNS.IMAGE_URL] || data.image_url)) {
+        const photoRes = await api.get(`/items/${encodeURIComponent(data.id)}/photo`).catch(() => null)
+        if (reqId !== requestIdRef.current) return
+        if (photoRes?.success && photoRes.data?.signedUrl) {
+          setSignedPhotoUrl(photoRes.data.signedUrl)
+        }
+      }
+      // Load enriched reporter display after claim/photo calls
+      api.get(`/items/${encodeURIComponent(data.id)}`).then((detailRes) => {
+        if (reqId !== requestIdRef.current) return
+        if (detailRes?.success && detailRes.data && !Array.isArray(detailRes.data)) {
+          setItem((prev) => (prev ? { ...prev, ...detailRes.data } : prev))
+        }
+      }).catch(() => null)
     }
   }, [id, user?.id, resolvedRole])
 
@@ -272,17 +297,30 @@ export function ItemDetailPage() {
   const isReporter = Boolean(user?.id && item[ITEM_OWNER_COLUMN] && user.id === item[ITEM_OWNER_COLUMN])
   const isStaff = resolvedRole === ROLES.ADMIN || resolvedRole === ROLES.CUSTODIAN
   const normalizedStatus = normalizeEnum(item.status, ITEM_STATUSES)
-  // Only a FOUND item still waiting for an owner can be claimed by someone else.
+  const isClaimableFoundStatus =
+    normalizedStatus === ITEM_STATUSES.REPORTED ||
+    normalizedStatus === ITEM_STATUSES.IN_STOCK ||
+    normalizedStatus === ITEM_STATUSES.IN_CUSTODY
+  // Only a FOUND item in an active status can be claimed by a signed-in non-reporter without an existing active claim.
   const canClaim =
+    Boolean(user?.id) &&
     item.type === ITEM_TYPES.FOUND &&
     !isReporter &&
-    (normalizedStatus === ITEM_STATUSES.REPORTED || normalizedStatus === ITEM_STATUSES.IN_CUSTODY)
+    !activeClaim &&
+    isClaimableFoundStatus
+  const claimUnavailableReason =
+    item.type === ITEM_TYPES.FOUND && !isReporter && !activeClaim && !isClaimableFoundStatus
+      ? normalizedStatus === ITEM_STATUSES.RETURNED
+        ? 'Claim unavailable: this item has already been returned to its owner.'
+        : normalizedStatus === ITEM_STATUSES.CLAIMED
+          ? 'Claim unavailable: an approved claim is already in progress for this item.'
+          : 'Claim unavailable: this item is no longer active in custody.'
+      : null
   const canMarkAsFound =
     item.type === ITEM_TYPES.LOST &&
     (isReporter || isStaff) &&
     normalizedStatus === ITEM_STATUSES.REPORTED
-  const imageSrc = signedPhotoUrl || item[ITEM_COLUMNS.IMAGE_URL] || item.image_url
-  const showPrivacyLabel = item.type === ITEM_TYPES.FOUND && !signedPhotoUrl && Boolean(imageSrc)
+  const imageSrc = item[ITEM_COLUMNS.IMAGE_URL] || item.image_url
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-8">
@@ -293,29 +331,50 @@ export function ItemDetailPage() {
         </Button>
       </div>
 
-      <Card className="overflow-hidden p-0">
-        <div className="grid grid-cols-1 md:grid-cols-2">
-          <div className="relative overflow-hidden flex items-center justify-center bg-slate-100 dark:bg-slate-900/60 min-h-[16rem]">
-            {imageSrc ? (
-              <>
-                <img
-                  src={imageSrc}
-                  alt={item.title}
-                  className="h-full max-h-96 w-full object-cover"
-                />
-                {showPrivacyLabel && (
-                  <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-[#132A2E]/80 text-[#FAF8F5] px-2.5 py-1 text-[11px] font-medium">
-                    <EyeOff className="h-3 w-3" />
-                    Blurred preview
-                  </span>
-                )}
-              </>
+      <Card className="overflow-visible p-0">
+        <div className="grid grid-cols-1 lg:grid-cols-12">
+          <div className="lg:col-span-7 relative overflow-hidden flex items-center justify-center bg-slate-100 dark:bg-slate-900/60 min-h-[18rem] rounded-t-2xl lg:rounded-l-2xl lg:rounded-tr-none">
+            {item.type === ITEM_TYPES.FOUND ? (
+              signedPhotoUrl ? (
+                <>
+                  <img
+                    src={signedPhotoUrl}
+                    alt={item.title}
+                    decoding="async"
+                    className="h-full max-h-96 w-full object-cover"
+                  />
+                  <div className="absolute bottom-3 inset-x-3 rounded-lg bg-[#132A2E]/85 px-3 py-1.5 text-center text-xs font-medium text-[#FAF8F5]">
+                    Only you and staff can see this
+                  </div>
+                </>
+              ) : imageSrc ? (
+                <>
+                  <img
+                    src={imageSrc}
+                    alt={item.title}
+                    decoding="async"
+                    className="h-full max-h-96 w-full object-cover blur-md scale-110 pointer-events-none select-none"
+                  />
+                  <div className="absolute bottom-3 inset-x-3 rounded-lg bg-[#132A2E]/85 px-3 py-1.5 text-center text-xs font-medium text-[#FAF8F5]">
+                    Photo hidden to protect the owner
+                  </div>
+                </>
+              ) : (
+                <span className="text-sm text-slate-400 dark:text-slate-500">No photo uploaded</span>
+              )
+            ) : imageSrc ? (
+              <img
+                src={imageSrc}
+                alt={item.title}
+                decoding="async"
+                className="h-full max-h-96 w-full object-cover"
+              />
             ) : (
               <span className="text-sm text-slate-400 dark:text-slate-500">No photo uploaded</span>
             )}
           </div>
 
-          <div className="flex flex-col justify-between space-y-4 p-6">
+          <div className="lg:col-span-5 lg:sticky lg:top-24 self-start flex flex-col justify-between space-y-4 p-6">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wide text-primary-600 dark:text-primary-400">
@@ -364,12 +423,20 @@ export function ItemDetailPage() {
                     </dd>
                   </div>
                 </div>
-                {item.profiles?.full_name && (
+                {(item.reported_by_name || item.profiles?.full_name) && (
                   <div className="flex items-start gap-1.5 col-span-2">
                     <UserIcon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
                     <div>
                       <dt className="text-xs text-slate-400 dark:text-slate-400">Reported By</dt>
-                      <dd className="font-medium text-slate-800 dark:text-slate-100">{item.profiles.full_name}</dd>
+                      <dd className="font-medium text-slate-800 dark:text-slate-100">
+                        {formatReporterText(
+                          {
+                            ...item,
+                            reported_by_name: item.reported_by_name || item.profiles?.full_name,
+                          },
+                          { isStaff: resolvedRole === ROLES.ADMIN || resolvedRole === ROLES.CUSTODIAN }
+                        )}
+                      </dd>
                     </div>
                   </div>
                 )}
@@ -394,7 +461,26 @@ export function ItemDetailPage() {
                     <Lock className="h-3.5 w-3.5" />
                     Private Verification Details
                   </div>
-                  <p className="mt-1">{privateDetails}</p>
+                  {(() => {
+                    try {
+                      const parsed = JSON.parse(privateDetails)
+                      if (Array.isArray(parsed)) {
+                        return (
+                          <ul className="mt-1 space-y-1 list-disc list-inside">
+                            {parsed.map((entry, idx) => (
+                              <li key={entry.id || idx}>
+                                <span className="font-medium">{entry.question || `Detail ${idx + 1}`}:</span>{' '}
+                                {entry.answer || '-'}
+                              </li>
+                            ))}
+                          </ul>
+                        )
+                      }
+                    } catch {
+                      // plain text fallback
+                    }
+                    return <p className="mt-1">{privateDetails}</p>
+                  })()}
                 </div>
               )}
 
@@ -431,7 +517,37 @@ export function ItemDetailPage() {
               )}
             </div>
 
-            <div className="flex flex-wrap gap-2 border-t border-slate-100 dark:border-slate-800 pt-4">
+              {item.type === ITEM_TYPES.FOUND && (
+                <ol
+                  aria-label="Item lifecycle timeline"
+                  className="grid grid-cols-4 gap-1.5 text-[11px] font-semibold"
+                >
+                  {[
+                    { key: 'reported', label: 'Reported' },
+                    { key: 'in_stock', label: 'In Stock' },
+                    { key: 'claimed', label: 'Claimed' },
+                    { key: 'returned', label: 'Returned' },
+                  ].map((step, sIdx) => {
+                    const order = { reported: 0, in_stock: 1, in_custody: 1, claimed: 2, returned: 3 }
+                    const currentIdx = order[normalizedStatus] ?? -1
+                    const reached = currentIdx >= sIdx
+                    return (
+                      <li
+                        key={step.key}
+                        className={`rounded-md border px-2 py-1 text-center ${
+                          reached
+                            ? 'border-primary-600 bg-primary-50 text-primary-800 dark:border-primary-400 dark:bg-primary-950/60 dark:text-primary-200'
+                            : 'border-[var(--border)] bg-[var(--muted)]/40 text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {step.label}
+                      </li>
+                    )
+                  })}
+                </ol>
+              )}
+
+              <div className="flex flex-wrap gap-2 border-t border-slate-100 dark:border-slate-800 pt-4">
               {isReporter && (
                 <Button
                   variant="primary"
@@ -455,13 +571,26 @@ export function ItemDetailPage() {
                   Mark as Found
                 </Button>
               )}
+              {activeClaim && (
+                <Button
+                  variant="primary"
+                  onClick={() => navigate('/my-claims')}
+                >
+                  View your claim
+                </Button>
+              )}
               {canClaim && (
                 <Button
-                  variant="outline"
+                  variant="primary"
                   onClick={() => navigate(`/claim/${item.id}`)}
                 >
-                  Claim This Item
+                  Claim this item
                 </Button>
+              )}
+              {claimUnavailableReason && (
+                <p className="w-full text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-lg px-3 py-2">
+                  {claimUnavailableReason}
+                </p>
               )}
               {(item.type === ITEM_TYPES.LOST || normalizedStatus === ITEM_STATUSES.RETURNED) && (
                 <Button

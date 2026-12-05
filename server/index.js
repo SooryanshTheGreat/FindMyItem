@@ -1,4 +1,7 @@
 import express from 'express'
+import helmet from 'helmet'
+import cors from 'cors'
+import rateLimit from 'express-rate-limit'
 import { createClient } from '@supabase/supabase-js'
 import { findMatches } from '../src/lib/matching.js'
 import { supabaseAdmin } from '../src/lib/supabaseAdmin.js'
@@ -6,10 +9,11 @@ import { auditService } from '../src/services/auditService.js'
 import { claimService, CLAIM_STATUSES } from '../src/services/claimService.js'
 import { handoverService } from '../src/services/handoverService.js'
 import { inventoryService } from '../src/services/inventoryService.js'
+import { FOUND_ORIGINALS_BUCKET, processAndUploadItemPhoto } from '../src/services/photoPipeline.js'
+import { enrichItemsWithReporter } from '../src/services/reporterDisplay.js'
 import { ERROR_CODES } from '../src/services/serviceUtils.js'
 
 const PORT = Number(process.env.API_PORT || process.env.PORT || 3001)
-const PHOTO_REVEAL_MIN_SCORE = 50
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
@@ -23,17 +27,10 @@ const supabaseAuthVerifier = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
 })
 
-function createUserClient(token) {
-  return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  })
-}
-
 // Canonical public projection for items (supabase/schema.sql). `hidden_details`
 // is deliberately absent, and there is no `custodian_id` column.
 const SAFE_ITEM_COLUMNS =
-  'id, type, category, title, description, color, brand, date_lost_or_found, location, photo_url, created_by, status, tag_number, shelf_location, created_at'
+  'id, type, category, title, description, color, brand, date_lost_or_found, location, photo_url, created_by, logged_by_staff_id, proxy_reporter_id, reporter_student_id, status, tag_number, shelf_location, reward_amount_inr, reward_note, reward_status, created_at'
 
 function mapErrorStatus(code) {
   switch (code) {
@@ -134,36 +131,103 @@ function requireRole(allowedRoles) {
 }
 
 export const app = express()
+app.use(helmet())
+
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://sooryanshthegreat.github.io',
   'http://localhost:5173',
+  'http://localhost:5174',
   'http://localhost:4173',
 ]
-const extraOrigins = String(process.env.CORS_ORIGIN || process.env.FRONTEND_ORIGIN || '')
+const envOrigins = String(process.env.CORS_ALLOWLIST || process.env.CORS_ORIGIN || process.env.FRONTEND_ORIGIN || '')
   .split(',')
   .map((origin) => origin.trim().replace(/\/+$/, ''))
-  .filter(Boolean)
-const ALLOWED_ORIGINS = new Set([...DEFAULT_ALLOWED_ORIGINS, ...extraOrigins])
+  .filter((origin) => origin && origin !== '*')
+const ALLOWED_ORIGINS = new Set(envOrigins.length > 0 ? envOrigins : DEFAULT_ALLOWED_ORIGINS)
 
-app.use((req, res, next) => {
-  const origin = req.headers.origin
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin)
-    res.setHeader('Vary', 'Origin')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
-  }
-  if (req.method === 'OPTIONS') {
-    return res.status(204).end()
-  }
-  return next()
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow same-origin / server-to-server requests (no Origin header) or explicitly allowlisted origins
+      if (!origin || ALLOWED_ORIGINS.has(origin.replace(/\/+$/, ''))) {
+        return callback(null, true)
+      }
+      const err = new Error('Origin not allowed by CORS policy.')
+      err.status = 403
+      return callback(err)
+    },
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+)
+
+const rateWindowMs = Number(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000
+const rateGeneralMax = Number(process.env.RATE_LIMIT_GENERAL_MAX) || 600
+const rateAdminMax = Number(process.env.RATE_LIMIT_ADMIN_MAX) || 300
+const rateSensitiveMax = Number(process.env.RATE_LIMIT_SENSITIVE_MAX) || 45
+
+const generalLimiter = rateLimit({
+  windowMs: rateWindowMs,
+  max: rateGeneralMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) =>
+    req.path.startsWith('/claims') ||
+    req.path.startsWith('/handover/verify') ||
+    req.path.startsWith('/admin'),
+  message: { success: false, error: 'Too many requests. Please try again later.', code: ERROR_CODES.RATE_LIMITED },
 })
 
-app.use(express.json({ limit: '256kb' }))
+const adminLimiter = rateLimit({
+  windowMs: rateWindowMs,
+  max: rateAdminMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Admin rate limit exceeded.', code: ERROR_CODES.RATE_LIMITED },
+})
+
+const strictLimiter = rateLimit({
+  windowMs: rateWindowMs,
+  max: rateSensitiveMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Rate limit exceeded for sensitive endpoint.', code: ERROR_CODES.RATE_LIMITED },
+})
+
+app.use('/api', generalLimiter)
+app.use('/api/admin', adminLimiter)
+app.use(['/api/claims', '/api/handover/verify'], strictLimiter)
+app.use(express.json({ limit: '100kb' }))
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true })
 })
+
+app.post(
+  '/api/uploads/item-photo',
+  authenticate,
+  express.raw({
+    type: ['image/jpeg', 'image/png', 'image/webp', 'application/octet-stream'],
+    limit: '4mb',
+  }),
+  async (req, res) => {
+    try {
+      const itemType = String(req.query.type || req.headers['x-item-type'] || 'found')
+      const result = await processAndUploadItemPhoto(req.body, {
+        itemType,
+        userId: req.auth.userId,
+      })
+      return res.status(201).json({ success: true, data: result })
+    } catch (err) {
+      const status = err?.status === 400 ? 400 : 500
+      return res.status(status).json({
+        success: false,
+        error: err?.message || 'Failed to process uploaded photo.',
+        code: status === 400 ? ERROR_CODES.VALIDATION_ERROR : ERROR_CODES.INTERNAL_ERROR,
+      })
+    }
+  }
+)
 
 app.get('/api/auth/me', authenticate, (req, res) => {
   res.json({ success: true, data: req.auth })
@@ -172,28 +236,150 @@ app.get('/api/auth/me', authenticate, (req, res) => {
 // Safe item list & lost-item matches for signed-in users (never exposes hidden_details)
 app.get('/api/items', authenticate, async (req, res) => {
   try {
+    const isStaff = ['ADMIN', 'CUSTODIAN'].includes(req.auth.role)
     let query = supabaseAdmin
       .from('items')
       .select(SAFE_ITEM_COLUMNS)
       .order('created_at', { ascending: false })
       .limit(100)
     if (req.query.type) query = query.eq('type', String(req.query.type).toLowerCase())
-    if (req.query.mine === '1') query = query.eq('created_by', req.auth.userId)
+    if (req.query.mine === '1') {
+      if (req.query.includeProxy === '1' && isStaff) {
+        query = query.or(`created_by.eq.${req.auth.userId},logged_by_staff_id.eq.${req.auth.userId}`)
+      } else {
+        query = query.eq('created_by', req.auth.userId)
+      }
+    }
+    if (req.query.open === '1') {
+      query = query.not('status', 'in', '("returned","disposed","transferred","removed")')
+    }
 
     const { data, error } = await query
     if (error) {
+      console.error('[GET /api/items] DB error:', error.message)
       return res.status(500).json({ success: false, error: 'Failed to load items.', code: ERROR_CODES.DATABASE_ERROR })
     }
-    return res.json({ success: true, data: data || [] })
+    const enriched = await enrichItemsWithReporter(data || [], { isStaff })
+    return res.json({ success: true, data: enriched })
   } catch (err) {
     console.error('[GET /api/items]', err)
     return res.status(500).json({ success: false, error: 'Failed to load items.', code: ERROR_CODES.INTERNAL_ERROR })
   }
 })
 
+app.get('/api/items/:itemId', authenticate, async (req, res) => {
+  try {
+    const isStaff = ['ADMIN', 'CUSTODIAN'].includes(req.auth.role)
+    const { data, error } = await supabaseAdmin
+      .from('items')
+      .select(SAFE_ITEM_COLUMNS)
+      .eq('id', req.params.itemId)
+      .single()
+
+    if (error || !data) {
+      return res.status(404).json({ success: false, error: 'Item not found.', code: ERROR_CODES.NOT_FOUND })
+    }
+    const [enriched] = await enrichItemsWithReporter([data], { isStaff })
+    return res.json({ success: true, data: enriched })
+  } catch (err) {
+    console.error('[GET /api/items/:itemId]', err)
+    return res.status(500).json({ success: false, error: 'Failed to load item.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
 app.get('/api/items/:itemId/questions', authenticate, async (req, res) => {
   const result = await claimService.getOwnershipQuestions(req.params.itemId)
   return sendServiceResult(res, result)
+})
+
+app.get('/api/items/:itemId/private-details', authenticate, async (req, res) => {
+  try {
+    const itemId = String(req.params.itemId || '').trim()
+    const { data: item, error } = await supabaseAdmin
+      .from('items')
+      .select('id, created_by, hidden_details')
+      .eq('id', itemId)
+      .single()
+
+    if (error || !item) {
+      return res.status(404).json({ success: false, error: 'Item not found.', code: ERROR_CODES.NOT_FOUND })
+    }
+    const isStaff = req.auth.role === 'ADMIN' || req.auth.role === 'CUSTODIAN'
+    const isReporter = item.created_by === req.auth.userId
+    if (!isStaff && !isReporter) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: only the reporter or desk staff may view private verification details.',
+        code: ERROR_CODES.UNAUTHORIZED,
+      })
+    }
+    return res.json({ success: true, data: item })
+  } catch (err) {
+    console.error('[GET /api/items/:itemId/private-details]', err)
+    return res.status(500).json({ success: false, error: 'Failed to load private details.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+app.get('/api/items/:itemId/photo', authenticate, async (req, res) => {
+  res.set('Cache-Control', 'no-store, private')
+  try {
+    const itemId = String(req.params.itemId || '').trim()
+    const { data: canView, error: rpcErr } = await supabaseAdmin.rpc('can_view_original_item_photo', {
+      p_item_id: itemId,
+      p_user_id: req.auth.userId,
+    })
+
+    if (rpcErr) {
+      return res.status(400).json({ success: false, error: 'Invalid item ID.', code: ERROR_CODES.VALIDATION_ERROR })
+    }
+    if (!canView) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: you are not authorized to view the original item photo.',
+        code: ERROR_CODES.UNAUTHORIZED,
+      })
+    }
+
+    const { data: item, error: itemErr } = await supabaseAdmin
+      .from('items')
+      .select('id, type, original_photo_path')
+      .eq('id', itemId)
+      .single()
+
+    if (itemErr || !item) {
+      return res.status(404).json({ success: false, error: 'Item not found.', code: ERROR_CODES.NOT_FOUND })
+    }
+    if (!item.original_photo_path) {
+      return res.status(404).json({
+        success: false,
+        error: 'No original photo stored for this item.',
+        code: ERROR_CODES.NOT_FOUND,
+      })
+    }
+
+    const { data: signedData, error: signErr } = await supabaseAdmin.storage
+      .from(FOUND_ORIGINALS_BUCKET)
+      .createSignedUrl(item.original_photo_path, 60)
+
+    if (signErr || !signedData?.signedUrl) {
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to generate signed photo URL.',
+        code: ERROR_CODES.INTERNAL_ERROR,
+      })
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        signedUrl: signedData.signedUrl,
+        expiresIn: 60,
+      },
+    })
+  } catch (err) {
+    console.error('[GET /api/items/:itemId/photo]', err)
+    return res.status(500).json({ success: false, error: 'Failed to load original photo.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
 })
 
 // GET /api/matches?lostItemId= (any signed-in user)
@@ -222,14 +408,25 @@ app.get('/api/matches', authenticate, async (req, res) => {
       .from('items')
       .select(SAFE_ITEM_COLUMNS)
       .eq('type', 'found')
-      .not('status', 'in', '("returned","disposed","transferred","claimed")')
+      .not('status', 'in', '("returned","disposed","transferred","removed","claimed")')
 
     if (foundErr) {
+      console.error('[GET /api/matches] DB error:', foundErr.message)
       return res.status(500).json({ success: false, error: 'Failed to fetch found items.', code: ERROR_CODES.DATABASE_ERROR })
     }
 
+    const isStaff = ['ADMIN', 'CUSTODIAN'].includes(req.auth.role)
     const matches = findMatches(lostItem, foundItems || [])
-    return res.json({ success: true, data: matches })
+    const enrichedItems = await enrichItemsWithReporter(
+      matches.map((m) => m.item),
+      { isStaff }
+    )
+    const itemById = new Map(enrichedItems.map((it) => [it.id, it]))
+    const enrichedMatches = matches.map((m) => ({
+      ...m,
+      item: itemById.get(m.item.id) || m.item,
+    }))
+    return res.json({ success: true, data: enrichedMatches })
   } catch (err) {
     console.error('[GET /api/matches]', err)
     return res.status(500).json({ success: false, error: 'Matching failed.', code: ERROR_CODES.INTERNAL_ERROR })
@@ -248,88 +445,9 @@ app.post('/api/claims', authenticate, async (req, res) => {
   return sendServiceResult(res, result, 201)
 })
 
-app.get('/api/items/:itemId/photo-url', authenticate, async (req, res) => {
-  const itemId = String(req.params.itemId || '').trim()
-  const { data: allowed, error: permErr } = await supabaseAdmin.rpc(
-    'can_view_original_item_photo',
-    { p_item_id: itemId, p_user_id: req.auth.userId }
-  )
-  if (permErr) {
-    return res.status(400).json({ success: false, error: permErr.message })
-  }
-  if (!allowed) {
-    return res.status(403).json({
-      success: false,
-      error: 'You are not authorized to view the original photo for this item.',
-      code: ERROR_CODES.UNAUTHORIZED,
-    })
-  }
-
-  const { data: item, error: itemErr } = await supabaseAdmin
-    .from('items')
-    .select('id, type, photo_url, original_photo_path')
-    .eq('id', itemId)
-    .single()
-  if (itemErr || !item) {
-    return res.status(404).json({ success: false, error: 'Item not found.', code: ERROR_CODES.NOT_FOUND })
-  }
-
-  if (item.type === 'lost') {
-    return res.json({ success: true, data: { url: item.photo_url || null, signed: false } })
-  }
-
-  const origPath = item.original_photo_path
-  if (!origPath) {
-    return res.json({ success: true, data: { url: null, signed: false } })
-  }
-  if (/^https?:\/\//i.test(origPath)) {
-    return res.json({ success: true, data: { url: origPath, signed: false } })
-  }
-
-  const { data: signedData, error: signErr } = await supabaseAdmin.storage
-    .from('found-item-originals')
-    .createSignedUrl(origPath, 60)
-
-  if (signErr || !signedData?.signedUrl) {
-    return res.status(500).json({
-      success: false,
-      error: signErr?.message || 'Failed to generate signed photo URL.',
-    })
-  }
-
-  return res.json({ success: true, data: { url: signedData.signedUrl, signed: true, expiresIn: 60 } })
-})
-
 app.get('/api/claims/mine', authenticate, async (req, res) => {
   const result = await claimService.getClaimsByUser(req.auth.userId)
-  if (result.success && Array.isArray(result.data) && result.data.length > 0) {
-    const claimIds = result.data.map((c) => c.id)
-    const { data: reveals } = await supabaseAdmin
-      .from('photo_reveals')
-      .select('id, claim_id, item_id, revealed_at, expires_at, claimant_response, responded_at')
-      .in('claim_id', claimIds)
-      .order('revealed_at', { ascending: false })
-    if (Array.isArray(reveals)) {
-      const latestByClaim = {}
-      for (const r of reveals) {
-        if (!latestByClaim[r.claim_id]) latestByClaim[r.claim_id] = r
-      }
-      result.data = result.data.map((c) => ({ ...c, photo_reveal: latestByClaim[c.id] || null }))
-    }
-  }
   return sendServiceResult(res, result)
-})
-
-app.post('/api/claims/:id/photo-reveal/respond', authenticate, async (req, res) => {
-  const userClient = createUserClient(req.auth.token)
-  const { data, error } = await userClient.rpc('respond_to_photo_reveal', {
-    p_claim_id: req.params.id,
-    p_confirmed: Boolean(req.body?.confirmed),
-  })
-  if (error) {
-    return res.status(400).json({ success: false, error: error.message })
-  }
-  return res.json({ success: true, data })
 })
 
 // Admin/Custodian claim routes (reviewerId/adminId ALWAYS from verified JWT)
@@ -343,16 +461,9 @@ app.get('/api/admin/claims', authenticate, requireRole(['ADMIN', 'CUSTODIAN']), 
 })
 
 app.get('/api/admin/claims/:id', authenticate, requireRole(['ADMIN', 'CUSTODIAN']), async (req, res) => {
-  const [claimRes, evalRes, revealRes] = await Promise.all([
+  const [claimRes, evalRes] = await Promise.all([
     claimService.getClaimById(req.params.id),
     claimService.validateOwnershipAnswers(req.params.id, req.auth.userId),
-    supabaseAdmin
-      .from('photo_reveals')
-      .select('id, claim_id, item_id, revealed_at, expires_at, claimant_response, responded_at')
-      .eq('claim_id', req.params.id)
-      .order('revealed_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
   ])
   if (!claimRes.success) return sendServiceResult(res, claimRes)
   return res.json({
@@ -360,35 +471,8 @@ app.get('/api/admin/claims/:id', authenticate, requireRole(['ADMIN', 'CUSTODIAN'
     data: {
       claim: claimRes.data,
       verification: evalRes.success ? evalRes.data : null,
-      photo_reveal: revealRes?.data || null,
-      revealMinScore: PHOTO_REVEAL_MIN_SCORE,
     },
   })
-})
-
-app.post('/api/admin/claims/:id/reveal-photo', authenticate, requireRole(['ADMIN', 'CUSTODIAN']), async (req, res) => {
-  const evalRes = await claimService.validateOwnershipAnswers(req.params.id, req.auth.userId)
-  if (!evalRes.success) {
-    return sendServiceResult(res, evalRes)
-  }
-  const matchScore = Number(evalRes.data?.evaluation?.matchScore ?? 0)
-  if (matchScore < PHOTO_REVEAL_MIN_SCORE) {
-    return res.status(400).json({
-      success: false,
-      error: `Match score (${matchScore}%) is below the ${PHOTO_REVEAL_MIN_SCORE}% threshold required to reveal the photo.`,
-      code: ERROR_CODES.VALIDATION_ERROR,
-    })
-  }
-
-  const userClient = createUserClient(req.auth.token)
-  const { data, error } = await userClient.rpc('reveal_photo_to_claimant', {
-    p_claim_id: req.params.id,
-    p_match_score: Math.round(matchScore),
-  })
-  if (error) {
-    return res.status(400).json({ success: false, error: error.message })
-  }
-  return res.json({ success: true, data })
 })
 
 app.post('/api/admin/claims/:id/review', authenticate, requireRole(['ADMIN', 'CUSTODIAN']), async (req, res) => {
@@ -483,6 +567,144 @@ app.get('/api/admin/audit', authenticate, requireRole(['ADMIN']), async (req, re
 app.get('/api/admin/dashboard', authenticate, requireRole(['ADMIN', 'CUSTODIAN']), async (req, res) => {
   const result = await inventoryService.getDashboardSummary({ actorId: req.auth.userId })
   return sendServiceResult(res, result)
+})
+
+// User notifications route
+app.get('/api/notifications', authenticate, async (req, res) => {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('notifications')
+      .select('id, type, title, message, item_id, read_at, created_at')
+      .eq('user_id', req.auth.userId)
+      .order('created_at', { ascending: false })
+      .limit(50)
+    if (error) {
+      console.error('[GET /api/notifications] DB error:', error.message)
+      return res.status(500).json({ success: false, error: 'Failed to load notifications.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+    return res.json({ success: true, data: data || [] })
+  } catch (err) {
+    console.error('[GET /api/notifications]', err)
+    return res.status(500).json({ success: false, error: 'Failed to load notifications.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// Staff-only student lookup (never leaks email or PII)
+app.get('/api/staff/student-lookup', authenticate, requireRole(['CUSTODIAN', 'ADMIN']), async (req, res) => {
+  try {
+    const studentId = String(req.query.studentId || '').trim()
+    if (!studentId) {
+      return res.status(400).json({
+        success: false,
+        error: 'studentId query parameter is required.',
+        code: ERROR_CODES.VALIDATION_ERROR,
+      })
+    }
+
+    const { data, error } = await supabaseAdmin.rpc('lookup_student_for_report', {
+      p_student_id: studentId,
+      p_staff_id: req.auth.userId,
+    })
+
+    if (error) {
+      const msg = error.message || 'Lookup failed.'
+      if (/rate limit/i.test(msg)) {
+        return res.status(429).json({ success: false, error: msg, code: ERROR_CODES.RATE_LIMITED })
+      }
+      if (/invalid student/i.test(msg)) {
+        return res.status(400).json({ success: false, error: msg, code: ERROR_CODES.VALIDATION_ERROR })
+      }
+      if (/only custodians|authentication required/i.test(msg)) {
+        return res.status(403).json({ success: false, error: msg, code: ERROR_CODES.UNAUTHORIZED })
+      }
+      return res.status(500).json({ success: false, error: 'Student lookup failed.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+
+    return res.json({ success: true, data })
+  } catch (err) {
+    console.error('[GET /api/staff/student-lookup]', err)
+    return res.status(500).json({ success: false, error: 'Student lookup failed.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// Staff-only report item on behalf of a student/member
+app.post('/api/staff/items/on-behalf', authenticate, requireRole(['CUSTODIAN', 'ADMIN']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    const { data, error } = await supabaseAdmin.rpc('create_item_on_behalf', {
+      p_staff_id: req.auth.userId,
+      p_student_id: b.studentId ?? b.student_id ?? '',
+      p_full_name: b.fullName ?? b.full_name ?? null,
+      p_type: b.type ?? 'found',
+      p_category: b.category ?? 'Other',
+      p_title: b.title ?? '',
+      p_description: b.description ?? '',
+      p_color: b.color ?? b.colour ?? '',
+      p_brand: b.brand ?? '',
+      p_date_lost_or_found: b.dateLostOrFound ?? b.date_lost_or_found ?? b.incident_date ?? new Date().toISOString().slice(0, 10),
+      p_location: b.location ?? '',
+      p_hidden_details: b.hiddenDetails ?? b.hidden_details ?? b.private_details ?? '',
+      p_photo_url: b.photoUrl ?? b.photo_url ?? null,
+      p_reward_amount_inr:
+        b.rewardAmountInr !== undefined && b.rewardAmountInr !== '' && b.rewardAmountInr !== null
+          ? Number(b.rewardAmountInr)
+          : (b.reward_amount_inr !== undefined && b.reward_amount_inr !== '' && b.reward_amount_inr !== null
+            ? Number(b.reward_amount_inr)
+            : null),
+      p_reward_note: b.rewardNote ?? b.reward_note ?? null,
+    })
+
+    if (error) {
+      const msg = error.message || 'Failed to create on-behalf report.'
+      if (/daily on-behalf reporting limit/i.test(msg)) {
+        return res.status(429).json({ success: false, error: msg, code: ERROR_CODES.RATE_LIMITED })
+      }
+      if (/only custodians|authentication required/i.test(msg)) {
+        return res.status(403).json({ success: false, error: msg, code: ERROR_CODES.UNAUTHORIZED })
+      }
+      if (
+        /invalid student|full name|item type|title|links and urls|description|category|location|date|regular self-report/i.test(
+          msg
+        )
+      ) {
+        return res.status(400).json({ success: false, error: msg, code: ERROR_CODES.VALIDATION_ERROR })
+      }
+      return res.status(500).json({ success: false, error: 'Failed to create on-behalf report.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+
+    const isStaff = ['ADMIN', 'CUSTODIAN'].includes(req.auth.role)
+    const [enrichedItem] = data?.item
+      ? await enrichItemsWithReporter([data.item], { isStaff })
+      : [null]
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        ...data,
+        item: enrichedItem || data?.item || null,
+      },
+    })
+  } catch (err) {
+    console.error('[POST /api/staff/items/on-behalf]', err)
+    return res.status(500).json({ success: false, error: 'Failed to create on-behalf report.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// Safe terminal error handler (never leaks stack traces or raw database errors)
+app.use((err, _req, res, _next) => {
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ success: false, error: 'Request payload too large.', code: ERROR_CODES.VALIDATION_ERROR })
+  }
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ success: false, error: 'Invalid JSON request body.', code: ERROR_CODES.VALIDATION_ERROR })
+  }
+  const status = Number(err?.status) >= 400 && Number(err?.status) < 500 ? Number(err.status) : 500
+  const message = status < 500 ? err.message : 'Internal server error.'
+  return res.status(status).json({
+    success: false,
+    error: message,
+    code: status === 403 ? ERROR_CODES.UNAUTHORIZED : ERROR_CODES.INTERNAL_ERROR,
+  })
 })
 
 const isDirectRun =

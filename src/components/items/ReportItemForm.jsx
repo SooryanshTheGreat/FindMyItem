@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
-import { Upload, Sparkles, Loader2, X, Image as ImageIcon, ShieldAlert, Building2 } from 'lucide-react'
+import { Upload, Sparkles, Loader2, X, Image as ImageIcon, ShieldAlert, Building2, UserPlus, CheckCircle2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '../../demo/demoAuth.js'
+import { api } from '../../lib/api.js'
+import { maskStudentId } from '../../utils/maskStudentId.js'
 import {
   reportLostItem,
   reportFoundItem,
+  uploadItemImage,
   validateImageFile,
 } from '../../services/itemService.js'
 import { ITEM_COLUMNS, ITEM_TYPES, normalizeEnum } from '../../utils/dbContract.js'
 import { generateMatchesForItem } from '../../services/matchingService.js'
 import { Input } from '../common/Input'
 import { Card } from '../common/Card'
+import { CategoryIcon } from '../common/CategoryIcon'
+import { SceneBackground } from '../common/SceneBackground'
 
 const ITEM_CATEGORIES = [
   'Electronics',
@@ -65,11 +70,77 @@ export function ReportItemForm({
   const [imageFile, setImageFile] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
   const [imageError, setImageError] = useState('')
+  const [confirmedGenuine, setConfirmedGenuine] = useState(false)
+  const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submittedReport, setSubmittedReport] = useState(null)
+  const [reportOnBehalf, setReportOnBehalf] = useState(false)
+  const [behalfStudentId, setBehalfStudentId] = useState('')
+  const [behalfFullName, setBehalfFullName] = useState('')
+  const [lookupState, setLookupState] = useState({
+    loading: false,
+    checkedId: '',
+    foundAccount: false,
+    fullName: '',
+    error: '',
+  })
+  const isStaff = ['custodian', 'admin'].includes(String(profile?.role || '').toLowerCase())
   // Ref guard: two clicks in the same tick both see `submitting === false`,
   // because React state updates are asynchronous.
   const submittingRef = useRef(false)
+
+  useEffect(() => {
+    if (!isStaff || !reportOnBehalf) {
+      setLookupState({ loading: false, checkedId: '', foundAccount: false, fullName: '', error: '' })
+      return undefined
+    }
+    const sid = behalfStudentId.trim()
+    if (sid.length < 4) {
+      setLookupState({ loading: false, checkedId: '', foundAccount: false, fullName: '', error: '' })
+      return undefined
+    }
+    let active = true
+    setLookupState((prev) => ({ ...prev, loading: true, error: '' }))
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get(`/staff/student-lookup?studentId=${encodeURIComponent(sid)}`)
+        if (!active) return
+        if (res.success && res.data) {
+          setLookupState({
+            loading: false,
+            checkedId: sid,
+            foundAccount: Boolean(res.data.found_account),
+            fullName: res.data.full_name || '',
+            error: '',
+          })
+          if (!res.data.found_account && res.data.full_name) {
+            setBehalfFullName((prev) => prev || res.data.full_name)
+          }
+        } else {
+          setLookupState({
+            loading: false,
+            checkedId: sid,
+            foundAccount: false,
+            fullName: '',
+            error: res.error || 'Could not look up Student ID.',
+          })
+        }
+      } catch (err) {
+        if (!active) return
+        setLookupState({
+          loading: false,
+          checkedId: sid,
+          foundAccount: false,
+          fullName: '',
+          error: err?.message || 'Lookup failed.',
+        })
+      }
+    }, 350)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [isStaff, reportOnBehalf, behalfStudentId])
 
   useEffect(() => {
     if (!imageFile) {
@@ -114,14 +185,44 @@ export function ReportItemForm({
 
   const validateForm = () => {
     const errors = {}
-    if (!form.title.trim() || form.title.trim().length < 2) {
-      errors.title = 'Please enter a descriptive title (at least 2 characters).'
+    const title = form.title.trim()
+    const desc = form.description.trim()
+    const loc = form.location.trim()
+    if (!title || title.length < 3 || title.length > 120) {
+      errors.title = 'Please enter a descriptive title (3–120 characters).'
+    } else if (/(https?:\/\/|www\.|[a-z0-9-]+\.(com|org|net|edu|in|io)(\/|\s|$))/i.test(title)) {
+      errors.title = 'Links and URLs are not allowed in the item title.'
     }
     if (!form.category.trim()) {
       errors.category = 'Please select a category.'
     }
-    if (form.incident_date && Number.isNaN(new Date(form.incident_date).getTime())) {
-      errors.incident_date = 'Please provide a valid date.'
+    if (!desc || desc.length < 10 || desc.length > 2000) {
+      errors.description = 'Please enter a description (10–2000 characters).'
+    }
+    if (!loc || loc.length < 2 || loc.length > 120) {
+      errors.location = 'Please enter where the item was lost or found (2–120 characters).'
+    }
+    if (form.incident_date) {
+      const parsed = new Date(form.incident_date)
+      const todayEnd = new Date()
+      todayEnd.setHours(23, 59, 59, 999)
+      if (Number.isNaN(parsed.getTime())) {
+        errors.incident_date = 'Please provide a valid date.'
+      } else if (parsed.getTime() > todayEnd.getTime()) {
+        errors.incident_date = 'Date cannot be in the future.'
+      }
+    }
+    if (!confirmedGenuine) {
+      errors.confirmedGenuine = 'Please confirm that this report is genuine.'
+    }
+    if (isStaff && reportOnBehalf) {
+      const sid = behalfStudentId.trim()
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{2,30}[A-Za-z0-9]$/.test(sid)) {
+        errors.behalfStudentId = 'Enter a valid Student / Staff ID (4-32 letters, numbers, hyphens, or underscores).'
+      }
+      if (!lookupState.foundAccount && behalfFullName.trim().length < 2) {
+        errors.behalfFullName = 'Enter the person’s full name (at least 2 characters).'
+      }
     }
     setFieldErrors(errors)
     return Object.keys(errors).length === 0
@@ -130,6 +231,7 @@ export function ReportItemForm({
   const handleSubmit = async (e) => {
     if (e?.preventDefault) e.preventDefault()
     if (submittingRef.current) return
+    setSubmitError('')
 
     if (!user?.id) {
       toast.error('Please sign in before submitting an item report.')
@@ -144,17 +246,62 @@ export function ReportItemForm({
     submittingRef.current = true
     setSubmitting(true)
     try {
-      const submitFn = normalizedMode === ITEM_TYPES.FOUND
-        ? reportFoundItem
-        : reportLostItem
+      let createdItem = null
+      let error = null
 
-      const { data: createdItem, error } = await submitFn(form, {
-        reporterId: user.id,
-        imageFile,
-      })
+      if (isStaff && reportOnBehalf) {
+        let photoUrl = null
+        if (imageFile) {
+          const uploadRes = await uploadItemImage(imageFile, {
+            userId: user.id,
+            itemType: normalizedMode,
+          })
+          if (uploadRes.error) {
+            error = uploadRes.error
+          } else {
+            photoUrl = uploadRes.data?.publicUrl || null
+          }
+        }
+        if (!error) {
+          const res = await api.post('/staff/items/on-behalf', {
+            studentId: behalfStudentId.trim(),
+            fullName: lookupState.foundAccount ? lookupState.fullName : behalfFullName.trim(),
+            type: normalizedMode,
+            category: form.category,
+            title: form.title,
+            description: form.description,
+            color: form.colour,
+            brand: form.brand,
+            dateLostOrFound: form.incident_date,
+            location: form.location,
+            hiddenDetails: form[ITEM_COLUMNS.PRIVATE_DETAILS],
+            photoUrl,
+            rewardAmountInr: form.reward_amount_inr || null,
+            rewardNote: form.reward_note || null,
+          })
+          if (res.success && res.data?.item) {
+            createdItem = res.data.item
+          } else {
+            error = { message: res.error || 'Unable to submit on-behalf report.' }
+          }
+        }
+      } else {
+        const submitFn = normalizedMode === ITEM_TYPES.FOUND
+          ? reportFoundItem
+          : reportLostItem
+
+        const res = await submitFn(form, {
+          reporterId: user.id,
+          imageFile,
+        })
+        createdItem = res.data
+        error = res.error
+      }
 
       if (error || !createdItem) {
-        toast.error(error?.message || 'Unable to submit item report.')
+        const msg = error?.message || 'Unable to submit item report.'
+        setSubmitError(msg)
+        toast.error(msg)
         return
       }
 
@@ -194,6 +341,12 @@ export function ReportItemForm({
       setImageFile(null)
       setImageError('')
       setFieldErrors({})
+      setConfirmedGenuine(false)
+      setSubmitError('')
+      setReportOnBehalf(false)
+      setBehalfStudentId('')
+      setBehalfFullName('')
+      setLookupState({ loading: false, checkedId: '', foundAccount: false, fullName: '', error: '' })
     } finally {
       submittingRef.current = false
       setSubmitting(false)
@@ -201,9 +354,12 @@ export function ReportItemForm({
   }
 
   return (
-    <Card
-      title={`Report ${normalizedMode === ITEM_TYPES.FOUND ? 'Found' : 'Lost'} Item`}
-    >
+    <div className="relative">
+      <SceneBackground scene="bench" intensity="faint" />
+      <Card
+        className="relative z-10"
+        title={`Report ${normalizedMode === ITEM_TYPES.FOUND ? 'Found' : 'Lost'} Item`}
+      >
       {submittedReport && (
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-primary-300 dark:border-primary-700 bg-primary-50 dark:bg-primary-950/50 p-4 text-xs text-[#132A2E] dark:text-[#F3EFEA] animate-fade-up">
           <Building2 className="h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" />
@@ -233,7 +389,82 @@ export function ReportItemForm({
           </p>
         </div>
       )}
+      <div className="mb-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-3.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+        Please report honestly. False lost reports and fake claims waste volunteers&apos; time and can keep items from their real owners. All reports and claims are logged, and false ones can lead to account suspension and referral to campus authorities.
+      </div>
       <form onSubmit={handleSubmit} className="space-y-4">
+        {isStaff && (
+          <div className="rounded-xl border border-primary-200 dark:border-primary-800 bg-primary-50/70 dark:bg-primary-950/30 p-4 space-y-3">
+            <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <span className="flex items-center gap-2 text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
+                <UserPlus className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                Report for someone else
+              </span>
+              <input
+                type="checkbox"
+                checked={reportOnBehalf}
+                disabled={submitting}
+                onChange={(e) => setReportOnBehalf(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+              />
+            </label>
+            {reportOnBehalf && (
+              <div className="space-y-3 pt-1">
+                <Input
+                  label="Student / Staff Registration ID *"
+                  value={behalfStudentId}
+                  onChange={(e) => {
+                    setBehalfStudentId(e.target.value)
+                    if (fieldErrors.behalfStudentId) setFieldErrors((p) => ({ ...p, behalfStudentId: '' }))
+                  }}
+                  placeholder="e.g. 12622756 or STU-2026-001"
+                  disabled={submitting}
+                  error={fieldErrors.behalfStudentId}
+                />
+                {lookupState.loading && (
+                  <p className="text-xs text-[#516266] dark:text-[#9BA4AC] flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Looking up registration ID...
+                  </p>
+                )}
+                {!lookupState.loading && lookupState.error && (
+                  <p className="text-xs text-red-600 dark:text-red-400">{lookupState.error}</p>
+                )}
+                {!lookupState.loading && !lookupState.error && lookupState.checkedId && (
+                  lookupState.foundAccount ? (
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Account found: {lookupState.fullName}
+                    </p>
+                  ) : (
+                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                      No account yet - enter their name
+                    </p>
+                  )
+                )}
+                {!lookupState.foundAccount && (
+                  <Input
+                    label="Reporter Full Name *"
+                    value={behalfFullName}
+                    onChange={(e) => {
+                      setBehalfFullName(e.target.value)
+                      if (fieldErrors.behalfFullName) setFieldErrors((p) => ({ ...p, behalfFullName: '' }))
+                    }}
+                    placeholder="e.g. Rahul Verma"
+                    disabled={submitting}
+                    error={fieldErrors.behalfFullName}
+                  />
+                )}
+                {(behalfStudentId.trim().length >= 4 && (lookupState.foundAccount ? lookupState.fullName : behalfFullName.trim())) && (
+                  <p className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-primary-200 dark:border-primary-800 px-3 py-2 text-xs text-[#132A2E] dark:text-[#F3EFEA]">
+                    This item will be shown as reported by{' '}
+                    <strong>{lookupState.foundAccount ? lookupState.fullName : behalfFullName.trim()}</strong>{' '}
+                    (ID {maskStudentId(behalfStudentId.trim())}). You are logged as the staff member.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         <Input
           label="Item Title *"
           value={form.title}
@@ -243,27 +474,48 @@ export function ReportItemForm({
           error={fieldErrors.title}
         />
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Category *
-            </label>
-            <select
-              value={form.category}
-              onChange={updateField('category')}
-              disabled={submitting}
-              className="block w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/70 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-slate-100 dark:disabled:bg-slate-800"
-            >
-              {ITEM_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            {fieldErrors.category && (
-              <p className="text-sm text-red-600">{fieldErrors.category}</p>
-            )}
+        <div className="space-y-2">
+          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+            Category *
+          </label>
+          <div
+            role="radiogroup"
+            aria-label="Item category"
+            className="grid grid-cols-2 sm:grid-cols-5 gap-2"
+          >
+            {ITEM_CATEGORIES.map((cat) => {
+              const selected = form.category === cat
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={submitting}
+                  onClick={() => {
+                    setForm((prev) => ({ ...prev, category: cat }))
+                    if (fieldErrors.category) {
+                      setFieldErrors((prev) => ({ ...prev, category: '' }))
+                    }
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border p-2.5 text-xs font-semibold transition-all focus:outline-none focus:ring-2 focus:ring-primary-500 ${
+                    selected
+                      ? 'border-primary-600 bg-primary-50 text-primary-800 dark:border-primary-400 dark:bg-primary-950/60 dark:text-primary-200 shadow-sm'
+                      : 'border-[#e2dacb] dark:border-[#273c47] bg-white/80 dark:bg-[#142229]/80 text-[#4b5d61] dark:text-[#a6b7bf] hover:border-primary-400'
+                  }`}
+                >
+                  <CategoryIcon category={cat} size={34} />
+                  <span>{cat}</span>
+                </button>
+              )
+            })}
           </div>
+          {fieldErrors.category && (
+            <p className="text-sm text-red-600">{fieldErrors.category}</p>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 
           <Input
             label="Date"
@@ -299,14 +551,16 @@ export function ReportItemForm({
             placeholder="e.g. Main Library 2nd Floor"
             disabled={submitting}
           />
-          <Input
-            label="Student / Staff ID *"
-            value={form.reporter_student_id}
-            onChange={updateField('reporter_student_id')}
-            placeholder="e.g. 12204567 or STF-204"
-            disabled={submitting}
-            required
-          />
+          {!(isStaff && reportOnBehalf) && (
+            <Input
+              label="Student / Staff ID *"
+              value={form.reporter_student_id}
+              onChange={updateField('reporter_student_id')}
+              placeholder="e.g. 12204567 or STF-204"
+              disabled={submitting}
+              required
+            />
+          )}
         </div>
 
         <div className="space-y-1.5">
@@ -324,13 +578,18 @@ export function ReportItemForm({
         </div>
 
         {normalizedMode === ITEM_TYPES.FOUND && (
-          <Input
-            label="Private Verification Details (visible only to staff)"
-            value={form[ITEM_COLUMNS.PRIVATE_DETAILS]}
-            onChange={updateField(ITEM_COLUMNS.PRIVATE_DETAILS)}
-            placeholder="e.g. Lock screen photo, engraving, contents inside"
-            disabled={submitting}
-          />
+          <div className="space-y-1.5">
+            <Input
+              label="Private Verification Details (visible only to staff)"
+              value={form[ITEM_COLUMNS.PRIVATE_DETAILS]}
+              onChange={updateField(ITEM_COLUMNS.PRIVATE_DETAILS)}
+              placeholder="e.g. Lock screen photo, engraving, contents inside"
+              disabled={submitting}
+            />
+            <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">
+              Don&apos;t put the private detail in the photo or description. Add something only the real owner would know.
+            </p>
+          </div>
         )}
 
         {normalizedMode === ITEM_TYPES.LOST && (
@@ -424,10 +683,10 @@ export function ReportItemForm({
               }`}
             >
               <Upload className="h-4 w-4 shrink-0 text-primary-600" />
-              <span>Upload photo (JPEG, PNG, WebP, GIF · max 5 MB)</span>
+              <span>Upload photo (JPEG, PNG, WebP · max 5 MB · EXIF stripped)</span>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept="image/jpeg,image/png,image/webp"
                 className="hidden"
                 disabled={submitting}
                 onChange={handleFileChange}
@@ -439,6 +698,32 @@ export function ReportItemForm({
             <p className="text-sm text-red-600">{imageError}</p>
           )}
         </div>
+
+        <label className="flex items-start gap-2.5 text-sm text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={confirmedGenuine}
+            onChange={(e) => {
+              setConfirmedGenuine(e.target.checked)
+              if (fieldErrors.confirmedGenuine) {
+                setFieldErrors((prev) => ({ ...prev, confirmedGenuine: '' }))
+              }
+            }}
+            required
+            disabled={submitting}
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+          />
+          <span>I confirm this is genuine</span>
+        </label>
+        {fieldErrors.confirmedGenuine && (
+          <p className="text-sm text-red-600">{fieldErrors.confirmedGenuine}</p>
+        )}
+
+        {submitError && (
+          <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 p-3 text-sm text-red-700 dark:text-red-300">
+            {submitError}
+          </div>
+        )}
 
         {/*
           A native submit button: `Button` hard-codes `type="button"`, so using it
@@ -463,6 +748,7 @@ export function ReportItemForm({
         </button>
       </form>
     </Card>
+    </div>
   )
 }
 

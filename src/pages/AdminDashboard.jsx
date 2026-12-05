@@ -3,6 +3,7 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recha
 import { CheckCircle2, AlertTriangle } from 'lucide-react'
 import AdminLayout from '../components/layout/AdminLayout'
 import { Card } from '../components/common/Card'
+import { CountUpNumber, SkeletonBlock } from '../components/common/MotionPrimitives'
 import { Table } from '../components/common/Table'
 import { useTheme } from '../contexts/ThemeContext'
 import { api } from '../lib/api'
@@ -16,20 +17,35 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     let active = true
-    Promise.all([api.get('/admin/dashboard'), api.get('/admin/inventory?pageSize=100')]).then(
-      ([dashRes, invRes]) => {
-        if (!active) return
-        if (dashRes.success) {
-          setSummary(dashRes.data)
-        } else {
-          setError(dashRes.error || 'Failed to load dashboard summary.')
-        }
-        if (invRes.success) {
-          setInventoryItems(invRes.data || [])
-        }
-        setLoading(false)
+    async function load() {
+      const [dashRes, firstInv] = await Promise.all([
+        api.get('/admin/dashboard'),
+        api.get('/admin/inventory?page=1&pageSize=100'),
+      ])
+      if (!active) return
+      if (dashRes.success) {
+        setSummary(dashRes.data)
+      } else {
+        setError(dashRes.error || 'Failed to load dashboard summary.')
       }
-    )
+      if (firstInv.success) {
+        const allItems = [...(firstInv.data || [])]
+        const totalPages = firstInv.totalPages || 1
+        if (totalPages > 1) {
+          const rest = await Promise.all(
+            Array.from({ length: Math.min(totalPages - 1, 9) }, (_, i) =>
+              api.get(`/admin/inventory?page=${i + 2}&pageSize=100`)
+            )
+          )
+          for (const r of rest) {
+            if (r.success && Array.isArray(r.data)) allItems.push(...r.data)
+          }
+        }
+        if (active) setInventoryItems(allItems)
+      }
+      if (active) setLoading(false)
+    }
+    load()
     return () => {
       active = false
     }
@@ -59,16 +75,16 @@ export default function AdminDashboard() {
       acc[s] = (acc[s] || 0) + 1
       return acc
     },
-    { reported: 0, in_custody: 0, in_stock: 0, claimed: 0, returned: 0, transferred: 0, disposed: 0 }
+    { reported: 0, in_custody: 0, in_stock: 0, claimed: 0, returned: 0, transferred: 0, disposed: 0, removed: 0 }
   )
-
   const withFinder = statusTotals.reported || 0
   const inInventory = (statusTotals.in_custody || 0) + (statusTotals.in_stock || 0)
   const claimed = statusTotals.claimed || 0
   const returned = statusTotals.returned || 0
   const transferred = statusTotals.transferred || 0
   const disposed = statusTotals.disposed || 0
-  const reconciledSum = withFinder + inInventory + claimed + returned + transferred + disposed
+  const removed = statusTotals.removed || 0
+  const reconciledSum = withFinder + inInventory + claimed + returned + transferred + disposed + removed
   const totalFound = counts.foundItems ?? inventoryItems.length
   const discrepancy = totalFound - reconciledSum
 
@@ -96,9 +112,11 @@ export default function AdminDashboard() {
         </div>
 
         {loading ? (
-          <Card>
-            <p className="text-sm text-slate-500 dark:text-slate-400">Loading metrics...</p>
-          </Card>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <SkeletonBlock key={i} className="h-24 rounded-2xl" />
+            ))}
+          </div>
         ) : error ? (
           <Card>
             <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
@@ -111,7 +129,9 @@ export default function AdminDashboard() {
                   <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">
                     {stat.label}
                   </p>
-                  <p className={`text-3xl font-extrabold mt-2 ${stat.tone}`}>{stat.value}</p>
+                  <p className={`text-3xl font-extrabold mt-2 ${stat.tone}`}>
+                    <CountUpNumber value={stat.value} />
+                  </p>
                 </Card>
               ))}
             </div>

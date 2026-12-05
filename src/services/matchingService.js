@@ -439,9 +439,14 @@ export async function getSavedMatchesForItem(itemId, options = {}) {
     let query = supabase
       .from(TABLES.MATCHES)
       .select(`
-        *,
-        lost_item:items!${MATCH_COLUMNS.LOST_ITEM_ID} (*),
-        found_item:items!${MATCH_COLUMNS.FOUND_ITEM_ID} (*)
+        id,
+        lost_item_id,
+        found_item_id,
+        confidence_score,
+        match_status,
+        created_at,
+        lost_item:items!${MATCH_COLUMNS.LOST_ITEM_ID} (${MATCH_CANDIDATE_COLUMNS}),
+        found_item:items!${MATCH_COLUMNS.FOUND_ITEM_ID} (${MATCH_CANDIDATE_COLUMNS})
       `)
       .or(`${MATCH_COLUMNS.LOST_ITEM_ID}.eq.${safeId},${MATCH_COLUMNS.FOUND_ITEM_ID}.eq.${safeId}`)
 
@@ -451,11 +456,11 @@ export async function getSavedMatchesForItem(itemId, options = {}) {
 
     let { data, error } = await query
 
-    // Fallback to plain select('*') if PostgREST relationship hint differs (PGRST200)
+    // Fallback to flat match columns if PostgREST relationship hint differs (PGRST200)
     if (error && error.code === 'PGRST200') {
       let fallbackQuery = supabase
         .from(TABLES.MATCHES)
-        .select('*')
+        .select('id, lost_item_id, found_item_id, confidence_score, match_status, created_at')
         .or(`${MATCH_COLUMNS.LOST_ITEM_ID}.eq.${safeId},${MATCH_COLUMNS.FOUND_ITEM_ID}.eq.${safeId}`)
       if (options.status) {
         fallbackQuery = fallbackQuery.eq(MATCH_COLUMNS.STATUS, normalizeEnum(options.status, MATCH_STATUSES))

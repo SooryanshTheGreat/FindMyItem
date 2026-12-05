@@ -34,7 +34,7 @@ export const Button = ({
       type="button"
       disabled={disabled}
       className={cn(
-        'inline-flex items-center justify-center font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
+        'btn-press inline-flex items-center justify-center font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
         variantStyles[variant],
         sizeStyles[size],
         'rounded-md',

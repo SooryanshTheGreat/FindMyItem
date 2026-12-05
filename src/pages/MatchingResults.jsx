@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Card } from '../components/common/Card'
+import { EmptyState } from '../components/common/EmptyState'
+import { SceneBackground } from '../components/common/SceneBackground'
 import { StatusBadge } from '../components/common/StatusBadge'
+import { ReporterLine } from '../components/items/ReporterLine'
 import { useAuth } from '../contexts/AuthContext'
 import { api } from '../lib/api'
-import { ROLES, normalizeRole } from '../utils/dbContract.js'
 
 const CONFIDENCE_STYLES = {
   High: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
@@ -14,6 +16,7 @@ const CONFIDENCE_STYLES = {
 
 export default function MatchingResults() {
   const { role } = useAuth()
+  const isStaff = ['admin', 'custodian'].includes(String(role || '').toLowerCase())
   const [searchParams] = useSearchParams()
   const [lostItems, setLostItems] = useState([])
   const [selectedLostId, setSelectedLostId] = useState(searchParams.get('lostItemId') || '')
@@ -25,17 +28,17 @@ export default function MatchingResults() {
   useEffect(() => {
     let active = true
     setLoadingLost(true)
-    const lostQuery =
-      normalizeRole(role) === ROLES.MEMBER ? '/items?type=LOST&mine=1' : '/items?type=LOST'
     api
-      .get(lostQuery)
+      .get(`/items?type=LOST&mine=1&open=1${isStaff ? '&includeProxy=1' : ''}`)
       .then((res) => {
         if (!active) return
         if (res.success) {
           const items = res.data || []
           setLostItems(items)
           if (items.length > 0) {
-            setSelectedLostId((prev) => prev || items[0].id)
+            setSelectedLostId((prev) => (prev && items.some((i) => i.id === prev) ? prev : items[0].id))
+          } else {
+            setSelectedLostId('')
           }
         } else {
           setError(res.error || 'Failed to load lost item reports.')
@@ -50,7 +53,7 @@ export default function MatchingResults() {
     return () => {
       active = false
     }
-  }, [role])
+  }, [])
 
   useEffect(() => {
     if (!selectedLostId) {
@@ -86,17 +89,24 @@ export default function MatchingResults() {
   const selectedLost = lostItems.find((i) => i.id === selectedLostId)
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-6">
+    <div className="relative min-h-[calc(100vh-4rem)]">
+      <SceneBackground scene="quad" intensity="faint" />
+      <div className="relative z-10 max-w-5xl mx-auto p-6 space-y-6">
       <div className="flex flex-wrap justify-between items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Possible Matches</h1>
-          <p className="text-sm text-slate-500">
-            Select a lost item report to compare against found items in custody.
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Matches compare your lost report with items handed in as found.
           </p>
         </div>
-        <Link to="/my-claims" className="text-primary-600 hover:underline text-sm font-medium">
-          View My Claims →
-        </Link>
+        <div className="flex items-center gap-4 text-sm font-medium">
+          <Link to="/browse" className="text-slate-600 dark:text-slate-300 hover:underline">
+            Browse Items
+          </Link>
+          <Link to="/my-claims" className="text-primary-600 hover:underline">
+            View My Claims →
+          </Link>
+        </div>
       </div>
 
       <Card title="Select Lost Item Report">
@@ -105,7 +115,17 @@ export default function MatchingResults() {
         ) : error && lostItems.length === 0 ? (
           <p className="text-sm text-red-600">{error}</p>
         ) : lostItems.length === 0 ? (
-          <p className="text-sm text-slate-500">No lost item reports found.</p>
+          <div className="space-y-2 text-sm text-slate-500 dark:text-slate-400">
+            <p>You do not have any open lost item reports yet.</p>
+            <div className="flex flex-wrap gap-4 font-medium">
+              <Link to="/report-lost" className="text-primary-600 dark:text-primary-400 hover:underline">
+                Report a lost item →
+              </Link>
+              <Link to="/browse" className="text-primary-600 dark:text-primary-400 hover:underline">
+                Browse found items to claim manually →
+              </Link>
+            </div>
+          </div>
         ) : (
           <div className="space-y-2">
             <select
@@ -138,11 +158,28 @@ export default function MatchingResults() {
         {loadingMatches ? (
           <p className="text-sm text-slate-500 dark:text-slate-400">Scoring matches...</p>
         ) : matches.length === 0 ? (
-          <p className="text-sm text-slate-500 dark:text-slate-400">No candidate found items scored 20+ for this report.</p>
+          <EmptyState
+            title="No matching found items yet"
+            description="Matches compare your lost report with items handed in as found. You can also browse all active found items and select Claim this item directly."
+            category={selectedLost?.category}
+            actionLabel="Browse found items"
+            actionTo="/browse"
+            secondaryLabel="Report another lost item"
+            secondaryTo="/report-lost"
+          />
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
             {matches.map(({ item, score, confidence }) => (
               <div key={item.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                {item.photo_url && (
+                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
+                    <img
+                      src={item.photo_url}
+                      alt={item.title}
+                      className="h-full w-full object-cover blur-md scale-110 pointer-events-none select-none"
+                    />
+                  </div>
+                )}
                 <div className="space-y-2 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-semibold text-slate-900 dark:text-white">{item.title}</h3>
@@ -155,6 +192,11 @@ export default function MatchingResults() {
                     </span>
                     <StatusBadge status={String(item.status || '').toLowerCase()} />
                   </div>
+                  {item.photo_url && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Photo hidden to protect the owner
+                    </p>
+                  )}
                   <div className="h-1.5 w-full max-w-xs rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-primary-600 dark:bg-primary-400 transition-all"
@@ -165,6 +207,7 @@ export default function MatchingResults() {
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Category: {item.category || '-'} · Color: {item.color || '-'} · Found at: {item.location || '-'}
                   </p>
+                  <ReporterLine item={item} isStaff={isStaff} />
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">
@@ -178,7 +221,7 @@ export default function MatchingResults() {
                     to={`/claim/${item.id}`}
                     className="px-3.5 py-1.5 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700"
                   >
-                    This is Mine
+                    Claim Item
                   </Link>
                 </div>
               </div>
@@ -186,6 +229,7 @@ export default function MatchingResults() {
           </div>
         )}
       </Card>
+      </div>
     </div>
   )
 }

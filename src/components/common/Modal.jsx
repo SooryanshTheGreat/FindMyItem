@@ -1,17 +1,57 @@
-
+import { useEffect, useRef } from 'react'
 import { cn } from '../utils'
 
 /**
- * Modal component with overlay
+ * Accessible modal dialog with scale/fade entrance, Escape handling, and focus trap.
  */
-export const Modal = ({ 
-  isOpen, 
+export const Modal = ({
+  isOpen,
   onClose,
   title,
   children,
   className = '',
-  size = 'md'
+  size = 'md',
 }) => {
+  const panelRef = useRef(null)
+
+  useEffect(() => {
+    if (!isOpen) return undefined
+    const prevFocus = document.activeElement
+    const panel = panelRef.current
+    const focusables = panel?.querySelectorAll(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    )
+    if (focusables && focusables.length > 0) {
+      focusables[0].focus()
+    }
+
+    const handleKey = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.()
+        return
+      }
+      if (e.key === 'Tab' && focusables && focusables.length > 0) {
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
+    }
+
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('keydown', handleKey)
+      if (prevFocus && typeof prevFocus.focus === 'function') {
+        prevFocus.focus()
+      }
+    }
+  }, [isOpen, onClose])
+
   if (!isOpen) return null
 
   const sizeClasses = {
@@ -21,29 +61,35 @@ export const Modal = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title || 'Dialog'}
+      className="fixed inset-0 z-50 overflow-y-auto"
+    >
       <div
         className={cn(
-          'flex min-h-full items-center justify-center bg-black/50 p-4 backdrop-blur-sm',
+          'flex min-h-full items-center justify-center bg-black/55 p-4 md:backdrop-blur-sm',
           className
         )}
       >
         <div
+          ref={panelRef}
           className={cn(
-            'w-full bg-white dark:bg-[#151E30] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden transform transition-all duration-300',
+            'modal-scale-in w-full bg-[var(--surface-raised)] border border-[var(--border)] rounded-xl shadow-xl overflow-hidden',
             sizeClasses[size],
             'max-h-[90vh]'
           )}
         >
-          {/* Header */}
           {title && (
-            <div className="flex items-center border-b border-slate-200 dark:border-slate-800 px-6 py-3">
-              <h3 className="text-lg font-medium text-slate-900 dark:text-white">
+            <div className="flex items-center border-b border-[var(--border)] px-6 py-3">
+              <h3 className="text-lg font-medium text-[var(--text)]">
                 {title}
               </h3>
               <button
+                type="button"
                 onClick={onClose}
-                className="ml-auto text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                className="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-primary-500"
                 aria-label="Close modal"
               >
                 ×
@@ -51,14 +97,13 @@ export const Modal = ({
             </div>
           )}
 
-          {/* Body */}
-          <div className="p-6 text-slate-700 dark:text-slate-200">{children}</div>
+          <div className="p-6 text-[var(--text)]">{children}</div>
 
-          {/* Footer */}
-          <div className="border-t border-slate-200 dark:border-slate-800 px-6 py-3">
+          <div className="border-t border-[var(--border)] px-6 py-3">
             <button
+              type="button"
               onClick={onClose}
-              className="w-full inline-flex justify-center rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="btn-press w-full min-h-[44px] inline-flex items-center justify-center rounded-lg border border-[var(--input)] px-4 py-2 text-sm font-medium text-[var(--text-muted)] hover:bg-[var(--muted)]"
             >
               Cancel
             </button>

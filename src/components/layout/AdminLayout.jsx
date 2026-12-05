@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { ClipboardCheck, FileSearch, KeyRound, LayoutDashboard, PackageCheck } from 'lucide-react'
+import { SceneBackground } from '../common/SceneBackground'
 
 const ADMIN_NAV = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard },
@@ -13,7 +14,9 @@ export default function AdminLayout({ children }) {
   const location = useLocation()
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div className="relative min-h-[calc(100vh-4rem)]">
+      <SceneBackground scene="quad" intensity="faint" />
+      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <div className="flex flex-col lg:flex-row gap-6">
         <aside className="lg:w-60 shrink-0">
           <div className="rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-3 shadow-sm space-y-2">
@@ -55,6 +58,7 @@ export default function AdminLayout({ children }) {
           </div>
         </aside>
         <main className="flex-1 min-w-0">{children}</main>
+      </div>
       </div>
     </div>
   )

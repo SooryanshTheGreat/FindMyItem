@@ -49,11 +49,38 @@ export async function apiRequest(path, options = {}) {
       signal: options.signal || controller.signal,
     })
 
+    if (res.status === 401) {
+      await supabase.auth.signOut().catch(() => {})
+      if (typeof window !== 'undefined' && window.location) {
+        const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '')
+        const loginPath = `${base}/login`
+        if (!/\/(login|register|reset-password)\/?$/i.test(window.location.pathname || '')) {
+          try {
+            window.location.assign(loginPath)
+          } catch {
+            // jsdom navigation mock fallback
+          }
+        }
+      }
+    }
+
     const payload = await res.json().catch(() => null)
     if (!payload || typeof payload !== 'object') {
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        return {
+          success: false,
+          error: 'Cannot reach the server. If you are running locally, start it with npm run dev:all.',
+        }
+      }
+      if (res.status >= 500) {
+        return {
+          success: false,
+          error: `Server error (HTTP ${res.status}). The backend failed while handling this request.`,
+        }
+      }
       return {
         success: false,
-        error: `API server error (HTTP ${res.status}). Confirm the backend is running on port 3001.`,
+        error: `Unexpected server response (HTTP ${res.status}).`,
       }
     }
 
@@ -65,12 +92,12 @@ export async function apiRequest(path, options = {}) {
     if (err?.name === 'AbortError') {
       return {
         success: false,
-        error: 'Request timed out waiting for the API server. Confirm `npm run dev:server` is running.',
+        error: 'Request timed out. If you are running locally, start the server with npm run dev:all.',
       }
     }
     return {
       success: false,
-      error: err?.message || 'Unable to reach API server. Start it with `npm run dev:server`.',
+      error: 'Cannot reach the server. If you are running locally, start it with npm run dev:all.',
     }
   } finally {
     clearTimeout(timeoutId)

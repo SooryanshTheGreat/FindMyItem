@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Card } from '../components/common/Card'
 import { Input } from '../components/common/Input'
+import { ConfettiBurst, SuccessCheckmark } from '../components/common/MotionPrimitives'
 import { api } from '../lib/api'
 
 export default function HandoverPanel() {
@@ -35,6 +36,7 @@ export default function HandoverPanel() {
 
   return (
     <div className="max-w-xl mx-auto p-6 space-y-4">
+      <ConfettiBurst active={Boolean(result?.success)} />
       <Card title="Custodian In-Person Handover Verification">
         <form onSubmit={handleVerify} className="space-y-4">
           <Input
@@ -69,7 +71,7 @@ export default function HandoverPanel() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full h-10 px-4 rounded-md bg-primary-600 text-white font-medium hover:bg-primary-700 disabled:opacity-50"
+            className="btn-press w-full min-h-[44px] py-2.5 px-4 rounded-md bg-primary-600 text-white font-medium hover:bg-primary-700 disabled:opacity-50"
           >
             {busy ? 'Verifying OTP...' : 'Verify OTP & Complete Handover'}
           </button>
@@ -78,9 +80,19 @@ export default function HandoverPanel() {
 
       {result && (
         <Card title={result.success ? 'Handover Complete' : 'Verification Failed'}>
-          <pre className="text-xs bg-slate-100 dark:bg-slate-900/70 text-slate-800 dark:text-slate-200 p-3 rounded border border-slate-200 dark:border-slate-800 overflow-x-auto">
-            {JSON.stringify(result, null, 2)}
-          </pre>
+          {result.success ? (
+            <div className="flex items-start gap-3 text-sm text-emerald-800 dark:text-emerald-300">
+              <SuccessCheckmark size={40} className="shrink-0" />
+              <div className="space-y-1">
+                <p className="font-semibold">Handover verified and item marked as returned.</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Item: {result.data?.item?.title || '-'} · Claim status: {result.data?.claim?.claim_status || 'completed'} · Item status: {result.data?.item?.status || 'returned'}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-red-600 dark:text-red-400">{result.error || 'OTP verification failed.'}</p>
+          )}
         </Card>
       )}
     </div>

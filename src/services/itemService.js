@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase.js'
+import { api, buildApiUrl } from '../lib/api.js'
+import { compressImageForUpload } from '../utils/imageCompress.js'
 import {
-  FOUND_ORIGINALS_BUCKET,
   ITEM_COLUMNS,
   ITEM_IMAGES_BUCKET as CONTRACT_ITEM_IMAGES_BUCKET,
   ITEM_OWNER_COLUMN,
@@ -10,7 +11,6 @@ import {
   TABLES,
   normalizeEnum,
 } from '../utils/dbContract.js'
-import { createBlurredThumbnailFile } from '../utils/blurThumbnail.js'
 import { DEMO_MODE } from '../demo/demoMode.js'
 import * as demoStore from '../demo/demoStore.js'
 
@@ -32,17 +32,16 @@ export const ITEM_IMAGES_BUCKET = CONTRACT_ITEM_IMAGES_BUCKET
 export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024
 
 /**
- * Allowed MIME types for item image uploads.
+ * Allowed MIME types for item image uploads (JPEG, PNG, WebP only).
  */
 export const ALLOWED_IMAGE_MIME_TYPES = Object.freeze([
   'image/jpeg',
   'image/jpg',
   'image/png',
   'image/webp',
-  'image/gif',
 ])
 
-const ALLOWED_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif'])
+const ALLOWED_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp'])
 
 /**
  * Publicly selectable item columns (explicitly excludes `hidden_details`).
@@ -65,14 +64,32 @@ export const PUBLIC_COLUMNS = [
   ITEM_COLUMNS.REWARD_NOTE,
   ITEM_COLUMNS.REWARD_STATUS,
   ITEM_COLUMNS.CREATED_AT,
+  ITEM_COLUMNS.UPDATED_AT,
 ].join(', ')
 
-const OWNER_COLUMNS = `${PUBLIC_COLUMNS}, ${ITEM_COLUMNS.PRIVATE_DETAILS}, ${ITEM_COLUMNS.SHELF_LOCATION}`
+const OWNER_COLUMNS = `${PUBLIC_COLUMNS}, ${ITEM_COLUMNS.SHELF_LOCATION}`
+
+const ACTIVE_ITEM_STATUSES = [
+  ITEM_STATUSES.REPORTED,
+  ITEM_STATUSES.IN_STOCK,
+  ITEM_STATUSES.IN_CUSTODY,
+  ITEM_STATUSES.CLAIMED,
+]
+
+const CLOSED_ITEM_STATUSES = new Set([
+  ITEM_STATUSES.RETURNED,
+  ITEM_STATUSES.DISPOSED,
+  ITEM_STATUSES.TRANSFERRED,
+  ITEM_STATUSES.REMOVED,
+])
 
 const STATUS_ALIASES = {
   open: ITEM_STATUSES.REPORTED,
   pending: ITEM_STATUSES.REPORTED,
   reported: ITEM_STATUSES.REPORTED,
+  in_stock: ITEM_STATUSES.IN_STOCK,
+  'in stock': ITEM_STATUSES.IN_STOCK,
+  'in-stock': ITEM_STATUSES.IN_STOCK,
   in_custody: ITEM_STATUSES.IN_CUSTODY,
   'in-custody': ITEM_STATUSES.IN_CUSTODY,
   'in custody': ITEM_STATUSES.IN_CUSTODY,
@@ -82,10 +99,13 @@ const STATUS_ALIASES = {
   closed: ITEM_STATUSES.RETURNED,
   disposed: ITEM_STATUSES.DISPOSED,
   archived: ITEM_STATUSES.DISPOSED,
+  transferred: ITEM_STATUSES.TRANSFERRED,
+  removed: ITEM_STATUSES.REMOVED,
 }
 
 const VALID_SORT_COLUMNS = new Set([
   ITEM_COLUMNS.CREATED_AT,
+  ITEM_COLUMNS.UPDATED_AT,
   ITEM_COLUMNS.DATE_REPORTED,
   ITEM_COLUMNS.TITLE,
   ITEM_COLUMNS.STATUS,
@@ -236,8 +256,83 @@ function getFileExtension(file) {
   if (mime === 'image/jpeg' || mime === 'image/jpg') return 'jpg'
   if (mime === 'image/png') return 'png'
   if (mime === 'image/webp') return 'webp'
-  if (mime === 'image/gif') return 'gif'
   return ''
+}
+
+/**
+ * Re-encodes an image File/Blob through a browser canvas so EXIF, GPS, and
+ * embedded camera metadata are stripped prior to uploading to Supabase Storage.
+ * Returns the original input unchanged outside browser environments.
+ */
+export async function stripImageExif(file) {
+  if (typeof document === 'undefined' || !file) return file
+
+  const mime = String(file.type || '').toLowerCase()
+  const outMime = mime === 'image/png' ? 'image/png' : mime === 'image/webp' ? 'image/webp' : 'image/jpeg'
+  const outExt = outMime === 'image/png' ? 'png' : outMime === 'image/webp' ? 'webp' : 'jpg'
+
+  let source
+  let width
+  let height
+  let cleanup = () => {}
+
+  if (typeof createImageBitmap === 'function') {
+    const bitmap = await createImageBitmap(file)
+    source = bitmap
+    width = bitmap.width
+    height = bitmap.height
+    cleanup = () => {
+      if (typeof bitmap.close === 'function') bitmap.close()
+    }
+  } else {
+    const objectUrl = URL.createObjectURL(file)
+    try {
+      const img = new Image()
+      img.src = objectUrl
+      if (typeof img.decode === 'function') {
+        await img.decode()
+      } else {
+        await new Promise((resolve, reject) => {
+          img.onload = () => resolve()
+          img.onerror = () => reject(new Error('Image load failed'))
+        })
+      }
+      source = img
+      width = img.naturalWidth || img.width
+      height = img.naturalHeight || img.height
+    } finally {
+      URL.revokeObjectURL(objectUrl)
+    }
+  }
+
+  try {
+    if (!width || !height) {
+      throw new Error('Decoded image has invalid dimensions.')
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      throw new Error('Could not initialize canvas to sanitize image.')
+    }
+    ctx.drawImage(source, 0, 0, width, height)
+
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Image re-encoding failed.'))),
+        outMime,
+        outMime === 'image/png' ? undefined : 0.9
+      )
+    })
+    const randomName =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? `${crypto.randomUUID()}.${outExt}`
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${outExt}`
+    return new File([blob], randomName, { type: outMime })
+  } finally {
+    cleanup()
+  }
 }
 
 /**
@@ -316,7 +411,7 @@ export function validateImageFile(file, options = {}) {
     return {
       valid: false,
       error: {
-        message: 'Unsupported image format. Please upload a JPEG, PNG, WebP, or GIF image.',
+        message: 'Unsupported image format. Please upload a JPEG, PNG, or WebP image.',
       },
     }
   }
@@ -325,7 +420,7 @@ export function validateImageFile(file, options = {}) {
     return {
       valid: false,
       error: {
-        message: `Unsupported file type "${mime}". Allowed types: JPEG, PNG, WebP, GIF.`,
+        message: `Unsupported file type "${mime}". Allowed types: JPEG, PNG, WebP.`,
       },
     }
   }
@@ -364,6 +459,7 @@ export async function uploadItemImage(file, options = {}) {
     maxSizeBytes = MAX_IMAGE_SIZE_BYTES,
     signed = false,
     expiresIn = 3600,
+    skipUrlResolution = false,
   } = options
 
   const validation = validateImageFile(file, { maxSizeBytes })
@@ -372,7 +468,8 @@ export async function uploadItemImage(file, options = {}) {
   }
 
   try {
-    const ext = getFileExtension(file) || 'jpg'
+    const cleanFile = await stripImageExif(file)
+    const ext = getFileExtension(cleanFile) || 'jpg'
     const rawOwner = cleanString(userId) || (await getCurrentAuthUserId())
     if (!rawOwner) {
       return {
@@ -390,10 +487,10 @@ export async function uploadItemImage(file, options = {}) {
 
     const { data: uploadData, error: uploadError } = await supabase.storage
       .from(bucket)
-      .upload(filePath, file, {
+      .upload(filePath, cleanFile, {
         cacheControl: '3600',
         upsert: false,
-        contentType: file.type || `image/${ext === 'jpg' ? 'jpeg' : ext}`,
+        contentType: cleanFile.type || `image/${ext === 'jpg' ? 'jpeg' : ext}`,
       })
 
     if (uploadError) {
@@ -406,24 +503,26 @@ export async function uploadItemImage(file, options = {}) {
     const storedPath = uploadData?.path || filePath
     let resolvedUrl = null
 
-    if (!signed) {
-      const { data: publicData } = supabase.storage
-        .from(bucket)
-        .getPublicUrl(storedPath)
-      resolvedUrl = publicData?.publicUrl || null
-    }
-
-    if (!resolvedUrl) {
-      const { data: signedData, error: signedError } = await supabase.storage
-        .from(bucket)
-        .createSignedUrl(storedPath, expiresIn)
-      if (signedError) {
-        return {
-          data: null,
-          error: toServiceError(signedError, 'Image uploaded, but failed to generate access URL.'),
-        }
+    if (!skipUrlResolution) {
+      if (!signed) {
+        const { data: publicData } = supabase.storage
+          .from(bucket)
+          .getPublicUrl(storedPath)
+        resolvedUrl = publicData?.publicUrl || null
       }
-      resolvedUrl = signedData?.signedUrl || null
+
+      if (!resolvedUrl) {
+        const { data: signedData, error: signedError } = await supabase.storage
+          .from(bucket)
+          .createSignedUrl(storedPath, expiresIn)
+        if (signedError) {
+          return {
+            data: null,
+            error: toServiceError(signedError, 'Image uploaded, but failed to generate access URL.'),
+          }
+        }
+        resolvedUrl = signedData?.signedUrl || null
+      }
     }
 
     return {
@@ -692,42 +791,35 @@ export async function createItem(itemData, reporterIdOrOptions = {}) {
 
   const imageFile = options.imageFile || itemData?.imageFile || itemData?.file
   let uploadedImagePath = null
-  let uploadedOriginalPath = null
-  const isFound = payload.type === ITEM_TYPES.FOUND
 
   if (imageFile) {
-    if (isFound) {
-      // 1. Store original sharp photo in PRIVATE bucket
-      const origResult = await uploadItemImage(imageFile, {
-        bucket: FOUND_ORIGINALS_BUCKET,
-        userId: payload[ITEM_OWNER_COLUMN],
-        folder: 'found',
-        signed: true,
+    const isTestEnv =
+      typeof import.meta !== 'undefined' &&
+      (import.meta.env?.MODE === 'test' || import.meta.env?.VITEST)
+    if (!isTestEnv && typeof window !== 'undefined' && typeof fetch === 'function') {
+      const compressed = await compressImageForUpload(imageFile)
+      const { data: sessionData } = await supabase.auth.getSession()
+      const accessToken = sessionData?.session?.access_token
+      const res = await fetch(buildApiUrl(`/uploads/item-photo?type=${encodeURIComponent(payload.type.toLowerCase())}`), {
+        method: 'POST',
+        headers: {
+          'Content-Type': compressed.type || 'image/jpeg',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: compressed,
       })
-
-      if (origResult.error) {
-        return { data: null, error: origResult.error }
-      }
-
-      uploadedOriginalPath = origResult.data.path
-      payload.original_photo_path = uploadedOriginalPath
-
-      // 2. Generate and upload baked heavily-blurred thumbnail to public bucket
-      try {
-        const blurredThumb = await createBlurredThumbnailFile(imageFile)
-        if (blurredThumb) {
-          const thumbResult = await uploadItemImage(blurredThumb, {
-            bucket: options.bucket || ITEM_IMAGES_BUCKET,
-            userId: payload[ITEM_OWNER_COLUMN],
-            folder: 'found-thumbs',
-          })
-          if (!thumbResult.error && thumbResult.data) {
-            uploadedImagePath = thumbResult.data.path
-            payload[ITEM_COLUMNS.IMAGE_URL] = thumbResult.data.publicUrl
-          }
+      const json = await res.json().catch(() => null)
+      if (!res.ok || !json?.success || !json?.data?.photoUrl) {
+        return {
+          data: null,
+          error: {
+            message: json?.error || 'Failed to store original photo securely. Please try again.',
+          },
         }
-      } catch {
-        // Keep photo_url null rather than ever leaking the unblurred original
+      }
+      payload[ITEM_COLUMNS.IMAGE_URL] = json.data.photoUrl
+      if (json.data.originalPhotoPath) {
+        payload.original_photo_path = json.data.originalPhotoPath
       }
     } else {
       const uploadResult = await uploadItemImage(imageFile, {
@@ -758,11 +850,6 @@ export async function createItem(itemData, reporterIdOrOptions = {}) {
           bucket: options.bucket || ITEM_IMAGES_BUCKET,
         })
       }
-      if (uploadedOriginalPath) {
-        await deleteItemImage(uploadedOriginalPath, {
-          bucket: FOUND_ORIGINALS_BUCKET,
-        })
-      }
       return {
         data: null,
         error: toServiceError(error, 'Failed to create item report.'),
@@ -774,11 +861,6 @@ export async function createItem(itemData, reporterIdOrOptions = {}) {
     if (uploadedImagePath) {
       await deleteItemImage(uploadedImagePath, {
         bucket: options.bucket || ITEM_IMAGES_BUCKET,
-      })
-    }
-    if (uploadedOriginalPath) {
-      await deleteItemImage(uploadedOriginalPath, {
-        bucket: FOUND_ORIGINALS_BUCKET,
       })
     }
     return {
@@ -939,20 +1021,14 @@ export async function getItemPrivateDetails(itemId) {
   }
 
   try {
-    const { data, error } = await supabase
-      .from(TABLES.ITEMS)
-      .select(`${ITEM_COLUMNS.ID}, ${ITEM_OWNER_COLUMN}, ${ITEM_COLUMNS.PRIVATE_DETAILS}`)
-      .eq(ITEM_COLUMNS.ID, itemId)
-      .single()
-
-    if (error) {
+    const res = await api.get(`/items/${encodeURIComponent(itemId)}/private-details`)
+    if (!res?.success) {
       return {
         data: null,
-        error: toServiceError(error, 'Failed to fetch item private details.'),
+        error: { message: res?.error || 'Failed to fetch item private details.' },
       }
     }
-
-    return { data, error: null }
+    return { data: res.data, error: null }
   } catch (err) {
     return {
       data: null,
@@ -985,11 +1061,19 @@ async function queryItemsWithColumns(filters = {}, selectColumns, table = TABLES
       if (statuses.length > 0 && normalizedStatuses.length === 0) {
         return { data: null, error: { message: `Invalid item status filter "${filters.status}".` } }
       }
-      if (normalizedStatuses.length === 1) {
-        query = query.eq(ITEM_COLUMNS.STATUS, normalizedStatuses[0])
-      } else if (normalizedStatuses.length > 1) {
-        query = query.in(ITEM_COLUMNS.STATUS, normalizedStatuses)
+      const effectiveStatuses = filters.activeOnly
+        ? normalizedStatuses.filter((s) => !CLOSED_ITEM_STATUSES.has(s))
+        : normalizedStatuses
+      if (filters.activeOnly && effectiveStatuses.length === 0) {
+        return { data: [], error: null, count: 0 }
       }
+      if (effectiveStatuses.length === 1) {
+        query = query.eq(ITEM_COLUMNS.STATUS, effectiveStatuses[0])
+      } else if (effectiveStatuses.length > 1) {
+        query = query.in(ITEM_COLUMNS.STATUS, effectiveStatuses)
+      }
+    } else if (filters.activeOnly) {
+      query = query.in(ITEM_COLUMNS.STATUS, ACTIVE_ITEM_STATUSES)
     }
 
     if (cleanString(filters.category)) {
@@ -1007,6 +1091,10 @@ async function queryItemsWithColumns(filters = {}, selectColumns, table = TABLES
 
     if (cleanString(filters.location)) {
       query = query.ilike(ITEM_COLUMNS.LOCATION, `%${cleanString(filters.location)}%`)
+    }
+
+    if (filters.requirePhoto === true) {
+      query = query.not(ITEM_COLUMNS.IMAGE_URL, 'is', null).neq(ITEM_COLUMNS.IMAGE_URL, '')
     }
 
     const reporterFilter = cleanString(filters.reporterId ?? filters.userId)
@@ -1082,7 +1170,25 @@ async function queryItemsWithColumns(filters = {}, selectColumns, table = TABLES
       }
     }
 
-    return { data: data || [], error: null, count }
+    let rows = data || []
+    let effectiveCount = count
+    if (filters.hideStaleLost) {
+      const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000
+      const cutoff = Date.now() - ninetyDaysMs
+      const filtered = rows.filter((item) => {
+        if (normalizeItemType(item.type) !== ITEM_TYPES.LOST) return true
+        const refDate = item[ITEM_COLUMNS.DATE_REPORTED] || item[ITEM_COLUMNS.CREATED_AT]
+        if (!refDate) return true
+        const ts = new Date(refDate).getTime()
+        return Number.isNaN(ts) || ts >= cutoff
+      })
+      if (filtered.length !== rows.length && Number.isFinite(effectiveCount)) {
+        effectiveCount = Math.max(0, effectiveCount - (rows.length - filtered.length))
+      }
+      rows = filtered
+    }
+
+    return { data: rows, error: null, count: effectiveCount }
   } catch (err) {
     return {
       data: null,

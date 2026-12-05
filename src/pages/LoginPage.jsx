@@ -1,28 +1,27 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Button } from '../components/common/Button'
 import { Card } from '../components/common/Card'
 import { Input } from '../components/common/Input'
+import { SceneBackground } from '../components/common/SceneBackground'
+import { ART_SCENES } from '../assets/art/manifest.js'
 import { useAuth } from '../contexts/AuthContext'
 import { normalizeRole } from '../utils/dbContract.js'
 
-/**
- * LoginPage — sign in AND create account.
- *
- * `/login` opens in sign-in mode; `/register` opens the same screen in
- * sign-up mode (`initialMode="register"`). Sign-up goes through
- * `AuthContext.signUp` -> `authService.signUp`, which relies on the
- * `handle_new_user` database trigger to create the profile with role
- * 'member'. When the Supabase project has "Confirm email" enabled no session
- * is returned, so the screen tells the user to confirm their address instead
- * of silently doing nothing.
- */
 function getDashboardRouteForRole(roleValue) {
   const normalized = normalizeRole(roleValue)
   if (normalized === 'ADMIN') return '/admin'
   if (normalized === 'CUSTODIAN') return '/custodian/handover'
   return '/member'
+}
+
+function sanitizeReturnUrl(rawFrom) {
+  if (typeof rawFrom !== 'string') return null
+  const trimmed = rawFrom.trim()
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return null
+  if (/^\/(login|register|reset-password)(\?|$)/i.test(trimmed)) return null
+  return trimmed
 }
 
 export default function LoginPage({ initialMode = 'signin' }) {
@@ -31,12 +30,14 @@ export default function LoginPage({ initialMode = 'signin' }) {
     role,
     signIn,
     signUp,
+    resetPassword,
     resendSignupOtp,
     checkRegistrationIdAvailable,
     actions,
     signOut,
   } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [mode, setMode] = useState(initialMode)
   const [fullName, setFullName] = useState('')
   const [studentId, setStudentId] = useState('')
@@ -47,13 +48,23 @@ export default function LoginPage({ initialMode = 'signin' }) {
   const [notice, setNotice] = useState(null)
 
   const isSignUp = mode === 'register'
+  const isReset = mode === 'reset'
+  const returnTo = sanitizeReturnUrl(location.state?.from)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setBusy(true)
     setNotice(null)
     try {
-      if (isSignUp) {
+      if (isReset) {
+        const trimmedEmail = email.trim().toLowerCase()
+        if (!trimmedEmail || !trimmedEmail.includes('@')) {
+          throw new Error('Enter a valid email address.')
+        }
+        await resetPassword?.(trimmedEmail)
+        setNotice(`If an account exists for ${trimmedEmail}, a password reset link has been sent.`)
+        toast.success('Password reset email sent')
+      } else if (isSignUp) {
         const trimmedEmail = email.trim().toLowerCase()
         const trimmedSid = studentId.trim()
         if (!trimmedEmail || !trimmedEmail.includes('@')) {
@@ -74,7 +85,7 @@ export default function LoginPage({ initialMode = 'signin' }) {
         const result = await signUp(trimmedEmail, password, fullName.trim(), trimmedSid)
         if (result?.session) {
           toast.success('Account created')
-          navigate(getDashboardRouteForRole(result?.role || 'member'), { replace: true })
+          navigate(returnTo || getDashboardRouteForRole(result?.role || 'member'), { replace: true })
         } else {
           setAwaitingConfirm(true)
           setNotice(
@@ -92,10 +103,15 @@ export default function LoginPage({ initialMode = 'signin' }) {
           }
         }
         toast.success('Signed in')
-        navigate(getDashboardRouteForRole(result?.role || role), { replace: true })
+        const resolvedRole = String(result?.role || role || 'member').toLowerCase()
+        const safeReturnTo =
+          returnTo && !(resolvedRole !== 'admin' && returnTo.startsWith('/admin'))
+            ? returnTo
+            : ''
+        navigate(safeReturnTo || getDashboardRouteForRole(resolvedRole), { replace: true })
       }
     } catch (err) {
-      toast.error(err?.message || (isSignUp ? 'Sign up failed' : 'Sign in failed'))
+      toast.error(err?.message || (isSignUp ? 'Sign up failed' : isReset ? 'Reset failed' : 'Sign in failed'))
     } finally {
       setBusy(false)
     }
@@ -156,7 +172,30 @@ export default function LoginPage({ initialMode = 'signin' }) {
   }
 
   return (
-    <div className="max-w-md mx-auto p-6">
+    <div className="relative min-h-screen flex items-center justify-center p-4 sm:p-6">
+      <SceneBackground scene="quad" intensity="soft" eager />
+      <div className="relative z-10 w-full max-w-4xl grid lg:grid-cols-12 gap-6 items-center">
+        <div className="hidden lg:block lg:col-span-6 space-y-4 pr-2">
+          <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+            <img
+              src={ART_SCENES.quad.widths[640].webp}
+              alt="Illustrated campus quad"
+              className="h-56 w-full object-cover"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-500">
+              Campus Lost &amp; Found Desk
+            </p>
+            <h2 className="font-display text-2xl font-semibold text-[var(--text)]">
+              Verified returns, kept private until handover.
+            </h2>
+            <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+              Report what you lost or found, confirm ownership privately, and pick up safely with a one-time desk OTP.
+            </p>
+          </div>
+        </div>
+        <div className="lg:col-span-6 w-full max-w-md mx-auto">
       <Card>
         <div className="flex items-center gap-3 mb-5">
           <img
@@ -166,12 +205,14 @@ export default function LoginPage({ initialMode = 'signin' }) {
           />
           <div>
             <h1 className="font-display text-xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
-              {isSignUp ? 'Create Account' : 'Sign In'}
+              {isSignUp ? 'Create Account' : isReset ? 'Reset Password' : 'Sign In'}
             </h1>
             <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">
               {isSignUp
                 ? 'One account per Student / Staff Registration ID · Email link confirmation'
-                : "Lost something? Let's bring it back."}
+                : isReset
+                  ? 'Enter your email to receive a password reset link'
+                  : "Lost something? Let's bring it back."}
             </p>
           </div>
         </div>
@@ -186,14 +227,16 @@ export default function LoginPage({ initialMode = 'signin' }) {
               required
             />
           )}
-          <Input
-            label={isSignUp ? 'Student / Staff ID *' : 'Student / Staff ID (optional)'}
-            type="text"
-            value={studentId}
-            onChange={(e) => setStudentId(e.target.value)}
-            placeholder="e.g. 12204567 or STF-204"
-            required={isSignUp}
-          />
+          {!isReset && (
+            <Input
+              label={isSignUp ? 'Student / Staff ID *' : 'Student / Staff ID (optional)'}
+              type="text"
+              value={studentId}
+              onChange={(e) => setStudentId(e.target.value)}
+              placeholder="e.g. 12204567 or STF-204"
+              required={isSignUp}
+            />
+          )}
           <Input
             label="Email"
             type="email"
@@ -202,26 +245,34 @@ export default function LoginPage({ initialMode = 'signin' }) {
             placeholder="you@example.com"
             required
           />
-          <Input
-            label="Password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
-            required
-          />
+          {!isReset && (
+            <Input
+              label="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              required
+            />
+          )}
+          {/* Reserved slot for Turnstile bot-protection widget (disabled in hackathon demo) */}
+          <div data-turnstile-slot="reserved" aria-hidden="true" className="hidden" />
           <button
             type="submit"
             disabled={busy}
-            className="w-full h-10 px-4 rounded-xl bg-primary-600 text-white font-medium hover:bg-primary-700 disabled:opacity-50"
+            className="btn-press w-full min-h-[44px] h-10 px-4 rounded-xl bg-primary-600 text-white font-medium hover:bg-primary-700 disabled:opacity-50"
           >
             {busy
               ? isSignUp
                 ? 'Creating account...'
-                : 'Signing in...'
+                : isReset
+                  ? 'Sending reset link...'
+                  : 'Signing in...'
               : isSignUp
                 ? 'Create Account'
-                : 'Sign In'}
+                : isReset
+                  ? 'Send Reset Link'
+                  : 'Sign In'}
           </button>
         </form>
 
@@ -241,40 +292,68 @@ export default function LoginPage({ initialMode = 'signin' }) {
           </div>
         )}
 
-        <div className="mt-4 text-sm text-[#516266] dark:text-[#9BA4AC]">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-[#516266] dark:text-[#9BA4AC]">
           {isSignUp ? (
             <>
-              Already have an account?{' '}
-              <button
-                type="button"
-                className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
-                onClick={() => {
-                  setMode('signin')
-                  setAwaitingConfirm(false)
-                  setNotice(null)
-                }}
-              >
-                Sign in
-              </button>
+              <span>
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
+                  onClick={() => {
+                    setMode('signin')
+                    setAwaitingConfirm(false)
+                    setNotice(null)
+                  }}
+                >
+                  Sign in
+                </button>
+              </span>
             </>
+          ) : isReset ? (
+            <button
+              type="button"
+              className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
+              onClick={() => {
+                setMode('signin')
+                setNotice(null)
+              }}
+            >
+              Back to Sign in
+            </button>
           ) : (
             <>
-              Need an account?{' '}
+              <span>
+                Need an account?{' '}
+                <button
+                  type="button"
+                  className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
+                  onClick={() => {
+                    setMode('register')
+                    setAwaitingConfirm(false)
+                    setNotice(null)
+                  }}
+                >
+                  Create one
+                </button>
+              </span>
               <button
                 type="button"
                 className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
                 onClick={() => {
-                  setMode('register')
+                  setMode('reset')
                   setAwaitingConfirm(false)
                   setNotice(null)
                 }}
               >
-                Create one
+                Forgot password?
               </button>
             </>
           )}
         </div>
       </Card>
+        </div>
+      </div>
     </div>
   )
 }

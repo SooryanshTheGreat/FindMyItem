@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { Routes, Route, Link, Navigate } from 'react-router-dom'
+import { Routes, Route, Link, Navigate, useLocation } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider, useTheme } from './contexts/ThemeContext'
 import Navbar from './components/layout/NavBar'
+import Footer from './components/layout/Footer'
+import { ART_SCENES } from './assets/art/manifest.js'
 import { DEMO_MODE } from './demo/demoMode.js'
 import { BrowseItemsPanel } from './components/items/BrowseItemsPanel'
 import { ReportItemForm } from './components/items/ReportItemForm'
@@ -27,6 +29,8 @@ import MemberDashboard from './pages/MemberDashboard'
 import MyReportsPage from './pages/MyReportsPage'
 import NotificationsPage from './pages/NotificationsPage'
 import ProfilePage from './pages/ProfilePage'
+import ReturnedItemsPage from './pages/ReturnedItemsPage'
+import { SceneBackground } from './components/common/SceneBackground'
 
 export default function App() {
   return (
@@ -42,9 +46,17 @@ export default function App() {
 
 function Placeholder({ title }) {
   return (
-    <div className="max-w-3xl mx-auto p-8">
-      <h1 className="text-2xl font-bold text-slate-900 dark:text-white mb-2">{title}</h1>
-      <p className="text-sm text-slate-500 dark:text-slate-400">This screen has not been built yet.</p>
+    <div className="relative min-h-[60vh] flex items-center justify-center p-8">
+      <SceneBackground scene="robot" intensity="faint" />
+      <div className="relative z-10 max-w-md w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-sm space-y-3">
+        <img
+          src={ART_SCENES.robot.widths[640].webp}
+          alt="Campus robot statue"
+          className="mx-auto h-28 w-44 rounded-xl object-cover opacity-90 robot-float"
+        />
+        <h1 className="font-display text-2xl font-bold text-[var(--text)]">{title}</h1>
+        <p className="text-sm text-[var(--text-muted)]">The robot is searching for that page.</p>
+      </div>
     </div>
   )
 }
@@ -117,6 +129,7 @@ function FormPage({ mode }) {
 
 function RequireRole({ allowedRoles, children }) {
   const { user, profile, role, loading, profileError, actions, signOut } = useAuth()
+  const location = useLocation()
   if (loading) {
     return (
       <div className="max-w-4xl mx-auto p-6 text-sm text-slate-500 dark:text-slate-400">
@@ -125,7 +138,8 @@ function RequireRole({ allowedRoles, children }) {
     )
   }
   if (!user) {
-    return <Navigate to="/login" replace />
+    const returnTo = `${location.pathname}${location.search || ''}`
+    return <Navigate to="/login" state={{ from: returnTo }} replace />
   }
   if (!profile) {
     if (profileError) {
@@ -157,8 +171,14 @@ function RequireRole({ allowedRoles, children }) {
       )
     }
     return (
-      <div className="max-w-4xl mx-auto p-6 text-sm text-slate-500 dark:text-slate-400">
-        Loading profile...
+      <div className="relative min-h-[50vh] flex flex-col items-center justify-center p-6 gap-3">
+        <SceneBackground scene="robot" intensity="faint" />
+        <img
+          src={ART_SCENES.robot.widths[640].webp}
+          alt="Campus robot statue"
+          className="relative z-10 h-20 w-32 rounded-xl object-cover opacity-85 robot-float"
+        />
+        <p className="relative z-10 text-sm text-[var(--text-muted)]">The robot is searching for that page...</p>
       </div>
     )
   }
@@ -174,11 +194,28 @@ const STAFF_ROLES = ['CUSTODIAN', 'ADMIN']
 function LiveRoutes() {
   return (
     <Routes>
-      {/* Public / Auth */}
-      <Route path="/" element={<LandingPage />} />
+      {/* Public Auth Routes Only */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<LoginPage initialMode="register" />} />
-      <Route path="/unauthorized" element={<AccessDenied />} />
+      <Route path="/reset-password" element={<LoginPage initialMode="reset" />} />
+
+      {/* Authenticated Routes (login required for everything else) */}
+      <Route
+        path="/"
+        element={
+          <RequireRole allowedRoles={MEMBER_ROLES}>
+            <LandingPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/unauthorized"
+        element={
+          <RequireRole>
+            <AccessDenied />
+          </RequireRole>
+        }
+      />
 
       {/* Member — items & matching */}
       <Route
@@ -189,11 +226,54 @@ function LiveRoutes() {
           </RequireRole>
         }
       />
-      <Route path="/browse" element={<BrowseItemsPanel />} />
-      <Route path="/leaderboard" element={<LeaderboardPage />} />
-      <Route path="/item/:id" element={<ItemDetailPage />} />
-      <Route path="/report-lost" element={<FormPage mode={ITEM_TYPES.LOST} />} />
-      <Route path="/report-found" element={<FormPage mode={ITEM_TYPES.FOUND} />} />
+      <Route
+        path="/browse"
+        element={
+          <RequireRole allowedRoles={MEMBER_ROLES}>
+            <BrowseItemsPanel />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/returned"
+        element={
+          <RequireRole allowedRoles={MEMBER_ROLES}>
+            <ReturnedItemsPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/leaderboard"
+        element={
+          <RequireRole allowedRoles={MEMBER_ROLES}>
+            <LeaderboardPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/item/:id"
+        element={
+          <RequireRole allowedRoles={MEMBER_ROLES}>
+            <ItemDetailPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/report-lost"
+        element={
+          <RequireRole allowedRoles={MEMBER_ROLES}>
+            <FormPage mode={ITEM_TYPES.LOST} />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/report-found"
+        element={
+          <RequireRole allowedRoles={MEMBER_ROLES}>
+            <FormPage mode={ITEM_TYPES.FOUND} />
+          </RequireRole>
+        }
+      />
       <Route
         path="/matches"
         element={
@@ -202,7 +282,14 @@ function LiveRoutes() {
           </RequireRole>
         }
       />
-      <Route path="/matches/:itemId" element={<ItemMatchesPage />} />
+      <Route
+        path="/matches/:itemId"
+        element={
+          <RequireRole allowedRoles={MEMBER_ROLES}>
+            <ItemMatchesPage />
+          </RequireRole>
+        }
+      />
       <Route
         path="/match-details/:lostItemId"
         element={
@@ -269,7 +356,6 @@ function LiveRoutes() {
           </RequireRole>
         }
       />
-      <Route path="/custodian/incoming" element={<Placeholder title="Incoming Items" />} />
       <Route
         path="/custodian/inventory"
         element={
@@ -278,7 +364,6 @@ function LiveRoutes() {
           </RequireRole>
         }
       />
-      <Route path="/custodian/receive" element={<Placeholder title="Receive Item" />} />
       <Route
         path="/custodian/handover"
         element={
@@ -287,7 +372,6 @@ function LiveRoutes() {
           </RequireRole>
         }
       />
-      <Route path="/custodian/history" element={<Placeholder title="Handover History" />} />
 
       {/* Admin */}
       <Route
@@ -298,8 +382,6 @@ function LiveRoutes() {
           </RequireRole>
         }
       />
-      <Route path="/admin/reports" element={<Placeholder title="All Reports" />} />
-      <Route path="/admin/items" element={<Placeholder title="Manage Items" />} />
       <Route
         path="/admin/claims"
         element={
@@ -324,12 +406,31 @@ function LiveRoutes() {
           </RequireRole>
         }
       />
-      <Route path="/admin/reconciliation" element={<Placeholder title="Reconciliation" />} />
-      <Route path="/admin/users" element={<Placeholder title="User Management" />} />
 
       {/* Fallback */}
-      <Route path="*" element={<Placeholder title="404 Not Found" />} />
+      <Route
+        path="*"
+        element={
+          <RequireRole>
+            <Placeholder title="404 Not Found" />
+          </RequireRole>
+        }
+      />
     </Routes>
+  )
+}
+
+function LiveShell() {
+  const { user, loading } = useAuth()
+  const location = useLocation()
+  return (
+    <div className="min-h-screen flex flex-col bg-[var(--background)] text-[var(--text)] transition-colors duration-200">
+      {!loading && user ? <Navbar /> : null}
+      <div key={location.pathname} className="route-enter flex-1 pb-16 md:pb-0">
+        <LiveRoutes />
+      </div>
+      {!loading && user ? <Footer /> : null}
+    </div>
   )
 }
 
@@ -338,10 +439,7 @@ function LiveApp() {
   return (
     <AuthProvider>
       <Toaster position="top-right" richColors theme={theme} />
-      <div className="min-h-screen bg-[#FAF8F5] text-[#132A2E] dark:bg-[#121518] dark:text-[#F3EFEA] transition-colors duration-200">
-        <Navbar />
-        <LiveRoutes />
-      </div>
+      <LiveShell />
     </AuthProvider>
   )
 }
