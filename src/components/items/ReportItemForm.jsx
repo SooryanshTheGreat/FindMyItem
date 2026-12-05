@@ -501,7 +501,9 @@ export function ReportItemForm({
                   className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border p-2.5 text-xs font-semibold transition-all focus:outline-none focus:ring-2 focus:ring-primary-500 ${
                     selected
                       ? 'border-primary-600 bg-primary-50 text-primary-800 dark:border-primary-400 dark:bg-primary-950/60 dark:text-primary-200 shadow-sm'
-                      : 'border-[#e2dacb] dark:border-[#273c47] bg-white/80 dark:bg-[#142229]/80 text-[#4b5d61] dark:text-[#a6b7bf] hover:border-primary-400'
+                      : fieldErrors.category
+                        ? 'border-red-500 dark:border-red-500'
+                        : 'border-[#e2dacb] dark:border-[#273c47] bg-white/80 dark:bg-[#142229]/80 text-[#4b5d61] dark:text-[#a6b7bf] hover:border-primary-400'
                   }`}
                 >
                   <CategoryIcon category={cat} size={34} />
@@ -532,6 +534,7 @@ export function ReportItemForm({
             onChange={updateField('colour')}
             placeholder="e.g. Navy Blue, Matte Black"
             disabled={submitting}
+            error={fieldErrors.colour}
           />
 
           <Input
@@ -540,6 +543,7 @@ export function ReportItemForm({
             onChange={updateField('brand')}
             placeholder="e.g. Apple, Hydro Flask, Sony"
             disabled={submitting}
+            error={fieldErrors.brand}
           />
         </div>
 
@@ -550,6 +554,7 @@ export function ReportItemForm({
             onChange={updateField('location')}
             placeholder="e.g. Main Library 2nd Floor"
             disabled={submitting}
+            error={fieldErrors.location}
           />
           {!(isStaff && reportOnBehalf) && (
             <Input
@@ -559,6 +564,7 @@ export function ReportItemForm({
               placeholder="e.g. 12204567 or STF-204"
               disabled={submitting}
               required
+              error={fieldErrors.reporter_student_id}
             />
           )}
         </div>
@@ -573,8 +579,15 @@ export function ReportItemForm({
             onChange={updateField('description')}
             disabled={submitting}
             placeholder="Distinguishing marks, stickers, case colour, scratches..."
-            className="block w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/70 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 shadow-sm placeholder-slate-400 dark:placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-slate-100 dark:disabled:bg-slate-800"
+            className={`block w-full rounded-lg border px-3 py-2 text-sm text-slate-900 dark:text-slate-100 shadow-sm placeholder-slate-400 dark:placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-slate-100 dark:disabled:bg-slate-800 transition-colors ${
+              fieldErrors.description
+                ? 'border-red-500 dark:border-red-500'
+                : 'border-slate-300 dark:border-slate-700'
+            }`}
           />
+          {fieldErrors.description && (
+            <p className="text-sm text-red-600">{fieldErrors.description}</p>
+          )}
         </div>
 
         {normalizedMode === ITEM_TYPES.FOUND && (
