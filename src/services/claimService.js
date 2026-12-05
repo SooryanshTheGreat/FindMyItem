@@ -72,6 +72,12 @@ const ALLOWED_CLAIM_TRANSITIONS = Object.freeze({
   [CLAIM_STATUSES.EXPIRED]: [],
 })
 
+
+function maskVerificationNotes(notes) {
+  if (!notes) return '—'
+  return '*** [Hidden Private Answer] ***'
+}
+
 function normalizeText(text) {
   return String(text ?? '')
     .toLowerCase()
@@ -291,7 +297,7 @@ export async function submitClaim({
   itemId,
   claimantId,
   answers,
-  proofUrl = null,
+  evidence = null,
 }) {
   try {
     const itemCheck = validateUuid(itemId, 'itemId')
@@ -300,10 +306,7 @@ export async function submitClaim({
     const claimantCheck = validateUuid(claimantId, 'claimantId')
     if (!claimantCheck.valid) return errorResponse(claimantCheck.error, claimantCheck.error, ERROR_CODES.VALIDATION_ERROR)
 
-    if (proofUrl !== null && proofUrl !== undefined) {
-      const proofCheck = validateStringLength(proofUrl, { fieldName: 'proofUrl', max: 1024 })
-      if (!proofCheck.valid) return errorResponse(proofCheck.error, proofCheck.error, ERROR_CODES.VALIDATION_ERROR)
-    }
+
 
     const hasAnswers =
       answers !== undefined &&
@@ -410,10 +413,8 @@ export async function submitClaim({
 
     const serializedAnswers =
       typeof answers === 'string'
-        ? proofUrl
-          ? JSON.stringify({ response: answers.trim(), proof_url: proofUrl })
-          : answers.trim()
-        : JSON.stringify(proofUrl ? { answers, proof_url: proofUrl } : answers)
+        ? answers.trim()
+        : JSON.stringify(answers)
 
     if (serializedAnswers.length > 10000) {
       return errorResponse(
@@ -431,6 +432,10 @@ export async function submitClaim({
         claimant_id: claimantCheck.value,
         claim_status: CLAIM_STATUSES.PENDING,
         verification_notes: serializedAnswers,
+        documentary_evidence_url: evidence?.url || null,
+        documentary_evidence_filename: evidence?.filename || null,
+        documentary_evidence_size: evidence?.size || null,
+        documentary_evidence_mime_type: evidence?.mimeType || null,
       })
       .select()
       .single()
@@ -482,6 +487,7 @@ export async function validateOwnershipAnswers(claimId, reviewerId) {
         claimant_id,
         claim_status,
         verification_notes,
+        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
         item:items!item_id (id, title, category, hidden_details)
       `)
       .eq('id', claimCheck.value)
@@ -502,12 +508,18 @@ export async function validateOwnershipAnswers(claimId, reviewerId) {
 
     const evaluation = evaluateOwnershipAnswers(claim.item?.hidden_details, answerPayload)
 
+    // Strip raw expected/provided answers from evaluation details before returning
+    // to the API. The admin frontend must only see match/mismatch results,
+    // never the actual secret answers.
+    const sanitizedDetails = evaluation.details.map(({ expected: _expected, provided: _provided, ...rest }) => rest)
+
     return successResponse({
       claimId: claim.id,
       itemId: claim.item_id,
-      claimantAnswers: answerPayload,
-      expectedDetails: safeParseJson(claim.item?.hidden_details),
-      evaluation,
+      evaluation: {
+        ...evaluation,
+        details: sanitizedDetails,
+      },
     })
   } catch (err) {
     return errorResponse(err, 'Unexpected error while validating ownership answers.')
@@ -536,6 +548,7 @@ export async function getClaimById(claimId) {
         verification_notes,
         admin_remarks,
         created_at,
+        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
         claimant:profiles!claimant_id (id, full_name, email, role),
         item:items!item_id (id, title, category, status, shelf_location, tag_number)
       `)
@@ -546,6 +559,7 @@ export async function getClaimById(claimId) {
       return errorResponse(error || 'Claim not found.', 'Claim not found.', ERROR_CODES.NOT_FOUND)
     }
 
+    data.verification_notes = maskVerificationNotes(data.verification_notes)
     return successResponse(data)
   } catch (err) {
     return errorResponse(err, 'Unexpected error while fetching claim.')
@@ -582,7 +596,8 @@ export async function getClaimsByItem(itemId) {
       return errorResponse(error, 'Failed to fetch claims for item.', ERROR_CODES.DATABASE_ERROR)
     }
 
-    return successResponse(data || [])
+    const sanitized = (data || []).map(c => ({ ...c, verification_notes: maskVerificationNotes(c.verification_notes) }));
+    return successResponse(sanitized)
   } catch (err) {
     return errorResponse(err, 'Unexpected error while fetching item claims.')
   }
@@ -609,6 +624,7 @@ export async function getClaimsByUser(claimantId) {
         verification_notes,
         admin_remarks,
         created_at,
+        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
         item:items!item_id (id, title, category, status, photo_url, location)
       `)
       .eq('claimant_id', claimantCheck.value)
@@ -618,7 +634,8 @@ export async function getClaimsByUser(claimantId) {
       return errorResponse(error, 'Failed to fetch claims for user.', ERROR_CODES.DATABASE_ERROR)
     }
 
-    return successResponse(data || [])
+    const sanitized = (data || []).map(c => ({ ...c, verification_notes: maskVerificationNotes(c.verification_notes) }));
+    return successResponse(sanitized)
   } catch (err) {
     return errorResponse(err, 'Unexpected error while fetching user claims.')
   }
@@ -659,6 +676,7 @@ export async function getPendingClaims({
         verification_notes,
         admin_remarks,
         created_at,
+        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
         claimant:profiles!claimant_id (id, full_name, email, role),
         item:items!item_id (id, title, category, brand, color, status, shelf_location, tag_number)
       `)
@@ -670,7 +688,8 @@ export async function getPendingClaims({
       return errorResponse(error, 'Failed to fetch pending claims.', ERROR_CODES.DATABASE_ERROR)
     }
 
-    return successResponse(data || [])
+    const sanitized = (data || []).map(c => ({ ...c, verification_notes: maskVerificationNotes(c.verification_notes) }));
+    return successResponse(sanitized)
   } catch (err) {
     return errorResponse(err, 'Unexpected error while fetching pending claims.')
   }
@@ -706,6 +725,7 @@ export async function listClaims({ reviewerId, status = null, limit = 50 } = {})
         verification_notes,
         admin_remarks,
         created_at,
+        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
         claimant:profiles!claimant_id (id, full_name, email, role),
         item:items!item_id (id, title, category, brand, color, status, shelf_location, tag_number, created_by, logged_by_staff_id, proxy_reporter_id, reporter_student_id)
       `)
@@ -743,6 +763,8 @@ export async function listClaims({ reviewerId, status = null, limit = 50 } = {})
     }
 
     const enriched = claims.map((c) => ({
+      ...c,
+      verification_notes: maskVerificationNotes(c.verification_notes),
       ...c,
       item: c.item ? (itemById.get(c.item.id) || c.item) : null,
       claimant_rejected_30d: rejected30dCounts[c.claimant_id] || 0,

@@ -10,6 +10,7 @@ import { claimService, CLAIM_STATUSES } from '../src/services/claimService.js'
 import { handoverService } from '../src/services/handoverService.js'
 import { inventoryService } from '../src/services/inventoryService.js'
 import { FOUND_ORIGINALS_BUCKET, processAndUploadItemPhoto } from '../src/services/photoPipeline.js'
+import { processAndUploadEvidence, getEvidenceSignedUrl } from '../src/services/evidenceService.js'
 import { enrichItemsWithReporter } from '../src/services/reporterDisplay.js'
 import { ERROR_CODES } from '../src/services/serviceUtils.js'
 
@@ -202,6 +203,52 @@ app.use(express.json({ limit: '100kb' }))
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true })
 })
+
+app.post(
+  '/api/uploads/claim-evidence',
+  authenticate,
+  express.raw({
+    type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/octet-stream'],
+    limit: '5mb',
+  }),
+  async (req, res) => {
+    try {
+      const filename = String(req.query.filename || req.headers['x-filename'] || 'evidence')
+      const result = await processAndUploadEvidence(req.body, {
+        userId: req.auth.userId,
+        filename,
+      })
+      return res.status(201).json({ success: true, data: result })
+    } catch (err) {
+      return res.status(400).json({
+        success: false,
+        error: err?.message || 'Failed to upload evidence.',
+        code: ERROR_CODES.VALIDATION_ERROR,
+      })
+    }
+  }
+)
+
+app.get(
+  '/api/admin/evidence-url',
+  authenticate,
+  requireRole(['ADMIN', 'CUSTODIAN']),
+  async (req, res) => {
+    try {
+      const path = String(req.query.path || '')
+      if (!path) {
+        return res.status(400).json({ success: false, error: 'Path is required.', code: ERROR_CODES.VALIDATION_ERROR })
+      }
+      const signedUrl = await getEvidenceSignedUrl(path, 300)
+      if (!signedUrl) {
+        return res.status(404).json({ success: false, error: 'Failed to generate signed URL.', code: ERROR_CODES.NOT_FOUND })
+      }
+      return res.json({ success: true, data: { signedUrl } })
+    } catch {
+      return res.status(500).json({ success: false, error: 'Internal error signing URL.', code: ERROR_CODES.INTERNAL_ERROR })
+    }
+  }
+)
 
 app.post(
   '/api/uploads/item-photo',
@@ -435,12 +482,12 @@ app.get('/api/matches', authenticate, async (req, res) => {
 
 // Claimant routes (claimantId ALWAYS from verified JWT)
 app.post('/api/claims', authenticate, async (req, res) => {
-  const { itemId, answers, proofUrl } = req.body || {}
+  const { itemId, answers, evidence } = req.body || {}
   const result = await claimService.submitClaim({
     itemId,
     claimantId: req.auth.userId,
     answers,
-    proofUrl,
+    evidence,
   })
   return sendServiceResult(res, result, 201)
 })

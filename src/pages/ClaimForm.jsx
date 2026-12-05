@@ -7,6 +7,7 @@ import { Button } from '../components/common/Button'
 import { SkeletonBlock, SuccessCheckmark } from '../components/common/MotionPrimitives'
 import { SceneBackground } from '../components/common/SceneBackground'
 import { api } from '../lib/api'
+import { EvidenceUpload } from '../components/claims/EvidenceUpload'
 
 const STEPS = ['Answer questions', 'Review', 'Submitted']
 
@@ -16,7 +17,7 @@ export default function ClaimForm() {
   const [step, setStep] = useState(0)
   const [questions, setQuestions] = useState([])
   const [answers, setAnswers] = useState({})
-  const [proofUrl, setProofUrl] = useState('')
+  const [evidenceFile, setEvidenceFile] = useState(null)
   const [confirmedGenuine, setConfirmedGenuine] = useState(false)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -58,10 +59,45 @@ export default function ClaimForm() {
       answer: answers[q.id] || '',
     }))
 
+    let uploadedEvidence = null
+    if (evidenceFile) {
+      try {
+        
+        // Actually, let's use the standard apiRequest with raw body
+        const { supabase } = await import('../lib/supabase')
+        const { data: sess } = await supabase.auth.getSession()
+        const accessToken = sess?.session?.access_token
+
+        const uploadRes = await fetch(`/api/uploads/claim-evidence?filename=${encodeURIComponent(evidenceFile.name)}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': evidenceFile.type || 'application/octet-stream',
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          },
+          body: evidenceFile,
+        })
+        const uploadJson = await uploadRes.json().catch(() => null)
+        if (!uploadRes.ok || !uploadJson?.success) {
+          setError(uploadJson?.error || 'Failed to upload documentary evidence.')
+          toast.error(uploadJson?.error || 'Failed to upload documentary evidence.')
+          setSubmitting(false)
+          setStep(0)
+          return
+        }
+        uploadedEvidence = uploadJson.data
+      } catch {
+        setError('Failed to upload documentary evidence.')
+        toast.error('Failed to upload documentary evidence.')
+        setSubmitting(false)
+        setStep(0)
+        return
+      }
+    }
+
     const res = await api.post('/claims', {
       itemId,
       answers: formattedAnswers,
-      proofUrl: proofUrl.trim() || null,
+      evidence: uploadedEvidence,
     })
 
     setSubmitting(false)
@@ -140,10 +176,10 @@ export default function ClaimForm() {
                     <dd className="font-medium text-[var(--text)]">{answers[q.id] || '-'}</dd>
                   </div>
                 ))}
-                {proofUrl.trim() && (
+                {evidenceFile && (
                   <div>
-                    <dt className="text-xs text-[var(--text-muted)]">Documentary Proof URL</dt>
-                    <dd className="font-medium text-[var(--text)] break-all">{proofUrl.trim()}</dd>
+                    <dt className="text-xs text-[var(--text-muted)]">Documentary Evidence</dt>
+                    <dd className="font-medium text-[var(--text)]">{evidenceFile.name} ({(evidenceFile.size / 1024).toFixed(1)} KB)</dd>
                   </div>
                 )}
               </dl>
@@ -175,11 +211,10 @@ export default function ClaimForm() {
                   required
                 />
               ))}
-              <Input
-                label="Documentary Proof URL (optional)"
-                value={proofUrl}
-                onChange={(e) => setProofUrl(e.target.value)}
-                placeholder="https://..."
+              <EvidenceUpload
+                initialFile={evidenceFile}
+                onFileSelect={(file) => setEvidenceFile(file)}
+                onClear={() => setEvidenceFile(null)}
               />
               <label className="flex items-start gap-2.5 min-h-[44px] py-1 text-sm text-[var(--text)] cursor-pointer select-none">
                 <input
