@@ -124,7 +124,7 @@ export default function Navbar() {
             />
             <div className="leading-tight">
               <span className="font-display text-lg font-semibold tracking-tight text-[#132A2E] dark:text-[#F3EFEA]">
-                Find <span className="text-accent-500">MY</span> Item
+                Find <span className="text-[var(--accent)]">MY</span> Item
               </span>
               <p className="hidden sm:block text-[10px] font-medium text-[#516266] dark:text-[#9BA4AC]">
                 Campus lost &amp; found

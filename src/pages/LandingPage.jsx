@@ -74,6 +74,7 @@ export default function LandingPage() {
         sortOrder: 'desc',
         requirePhoto: true,
         activeOnly: true,
+        status: [ITEM_STATUSES.REPORTED, ITEM_STATUSES.IN_STOCK, ITEM_STATUSES.IN_CUSTODY],
       }),
       getItems({ status: ITEM_STATUSES.RETURNED, pageSize: 50 }),
       getLeaderboard('all'),
@@ -137,27 +138,30 @@ export default function LandingPage() {
   }, [user, myEvents, profile?.full_name, topFinder])
 
   return (
-    <div className="relative space-y-20 pb-20">
+    <div className="relative isolate pb-20">
       <SceneBackground scene="quad" intensity="faint" />
-      {/* Hero — Left-aligned, warm editorial whitespace */}
-      <section className="relative overflow-hidden border-b border-[#e2dacb] dark:border-[#273c47] bg-[#faf6ee]/80 dark:bg-[#0d171c]/80">
-        <SceneBackground
-          scene="robot"
-          intensity="hero"
-          eager
-          position="absolute"
-          imageClassName="object-cover object-right"
-        />
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
-          <div className="grid lg:grid-cols-12 gap-10 items-center">
-            <div className="lg:col-span-7 space-y-6 animate-fade-up">
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-500">
+      <div className="relative z-10 space-y-16">
+      {/* Hero — Two-column editorial layout; robot clearly visible on the right */}
+      <section className="relative isolate overflow-hidden border-b border-[var(--border)] bg-[#faf6ee] dark:bg-[#0d171c]">
+        {/* Mobile robot banner strip at full opacity */}
+        <div className="lg:hidden relative h-44 w-full overflow-hidden border-b border-[var(--border)] bg-[#eceee1] dark:bg-[#132128]">
+          <img
+            src={ART_SCENES.robot.widths[640].webp}
+            alt="Campus robot statue in the quad"
+            className="h-full w-full object-cover object-center opacity-100"
+          />
+        </div>
+
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 lg:py-16">
+          <div className="grid lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7 rounded-3xl border border-[var(--border)] bg-[#faf6ee]/95 dark:bg-[#0d171c]/95 p-6 sm:p-8 shadow-sm space-y-5 animate-fade-up">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#9a4313] dark:text-[#ee935f]">
                 Campus Lost &amp; Found Desk
               </p>
-              <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight text-[#132A2E] dark:text-[#F3EFEA] leading-[1.08]">
+              <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.25rem] font-semibold tracking-tight text-[#132A2E] dark:text-[#F3EFEA] leading-[1.08]">
                 Lost something on campus? Let&apos;s bring it back.
               </h1>
-              <p className="text-base sm:text-lg text-[#516266] dark:text-[#9BA4AC] max-w-2xl leading-relaxed">
+              <p className="text-base sm:text-lg text-[var(--text-muted)] max-w-2xl leading-relaxed">
                 Post a missing item or log something you picked up in a lecture hall. Ownership is
                 verified at the desk with your private details and an OTP handover.
               </p>
@@ -178,7 +182,7 @@ export default function LandingPage() {
                     onChange={(e) => setHeroSearch(e.target.value)}
                     aria-label="Search lost and found items"
                     placeholder="Search earbuds, ID card, bottle, location..."
-                    className="w-full min-h-[44px] rounded-xl border border-[var(--input)] bg-[var(--surface-raised)] pl-10 pr-4 py-2.5 text-sm text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full min-h-[44px] rounded-xl border border-[var(--input)] bg-[var(--surface-raised)] pl-10 pr-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
                   />
                 </div>
                 <button
@@ -206,18 +210,18 @@ export default function LandingPage() {
                 </Link>
                 <Link
                   to="/browse"
-                  className="btn-press inline-flex items-center gap-2 rounded-xl border border-[#D6CFC4] dark:border-[#363D47] bg-white dark:bg-[#1A1E23] px-5 py-3.5 text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
+                  className="btn-press inline-flex items-center gap-2 rounded-xl border border-[#D6CFC4] dark:border-[#363D47] bg-[var(--surface-raised)] px-5 py-3.5 text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#F2EDE4] dark:hover:bg-[#22272E] transition-colors"
                 >
                   Browse all items
                 </Link>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2" aria-label="Quick categories">
+              <div className="flex flex-wrap items-center gap-3 pt-1" aria-label="Quick categories">
                 {['Bags', 'Books', 'Bottles', 'Electronics', 'Audio', 'Keys'].map((cat, idx) => (
                   <Link
                     key={cat}
                     to={`/browse?search=${encodeURIComponent(cat)}`}
-                    className="icon-bob inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] hover:border-primary-500"
+                    className="icon-bob inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-xs font-medium text-[var(--text)] hover:border-primary-500"
                     style={{ '--bob-i': idx }}
                   >
                     <CategoryIcon category={cat} size={22} />
@@ -227,50 +231,75 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div className="lg:col-span-5 animate-fade-up">
-              <div className="hover-lift rounded-3xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-6 shadow-sm space-y-5">
-                <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#E7E1D8] dark:border-[#2A3038]">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={`${import.meta.env.BASE_URL}logo.png`}
-                      alt="Find MY Item logo"
-                      className="h-11 w-11 rounded-xl object-contain bg-white p-0.5 border border-[#E7E1D8] dark:border-[#2A3038]"
-                    />
-                    <div>
-                      <p className="font-display text-base font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
-                        Verified Campus Desk
-                      </p>
-                      <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">
-                        OTP-protected handovers
-                      </p>
-                    </div>
-                  </div>
-                  <ShieldCheck className="h-5 w-5 text-primary-600 dark:text-primary-400" />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#121518] border border-[#E7E1D8] dark:border-[#2A3038] p-4">
-                    <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">Recent found</p>
-                    <p className="font-display text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA] mt-1">
-                      {recentFound.length}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#121518] border border-[#E7E1D8] dark:border-[#2A3038] p-4">
-                    <p className="text-xs text-[#516266] dark:text-[#9BA4AC]">Items returned</p>
-                    <p className="font-display text-3xl font-semibold text-accent-500 mt-1">
-                      {returnedCount}
-                    </p>
-                  </div>
-                </div>
-
-                <Link
-                  to="/leaderboard"
-                  className="flex items-center justify-between rounded-xl bg-[#F2EDE4] dark:bg-[#22272E] px-4 py-3 text-xs font-semibold text-[#132A2E] dark:text-[#F3EFEA] hover:bg-[#E7E1D8] dark:hover:bg-[#2A3038] transition-colors"
-                >
-                  <span>View top campus finders &amp; badges</span>
-                  <ArrowRight className="h-4 w-4 text-accent-500" />
-                </Link>
+            {/* Desktop right column: Robot statue scene clearly visible with feathered radial mask */}
+            <div className="hidden lg:flex lg:col-span-5 items-center justify-center">
+              <div
+                className="relative w-full aspect-[4/3] overflow-hidden rounded-3xl robot-float"
+                style={{
+                  maskImage: 'radial-gradient(ellipse 90% 88% at 50% 50%, rgba(0,0,0,1) 52%, rgba(0,0,0,0) 98%)',
+                  WebkitMaskImage: 'radial-gradient(ellipse 90% 88% at 50% 50%, rgba(0,0,0,1) 52%, rgba(0,0,0,0) 98%)',
+                }}
+              >
+                <picture className="block h-full w-full">
+                  <source
+                    type="image/avif"
+                    srcSet={`${ART_SCENES.robot.widths[640].avif} 640w, ${ART_SCENES.robot.widths[1280].avif} 1280w`}
+                    sizes="(max-width: 1024px) 100vw, 42vw"
+                  />
+                  <source
+                    type="image/webp"
+                    srcSet={`${ART_SCENES.robot.widths[640].webp} 640w, ${ART_SCENES.robot.widths[1280].webp} 1280w`}
+                    sizes="(max-width: 1024px) 100vw, 42vw"
+                  />
+                  <img
+                    src={ART_SCENES.robot.widths[1280].webp}
+                    alt="Campus robot statue landmark in the quad"
+                    className="h-full w-full object-cover object-center opacity-[0.65] dark:opacity-[0.50]"
+                  />
+                </picture>
               </div>
+            </div>
+          </div>
+
+          {/* Verified Campus Desk stats strip placed below the hero row so it never covers the robot */}
+          <div className="mt-8 rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <img
+                src={`${import.meta.env.BASE_URL}logo.png`}
+                alt="Find MY Item logo"
+                className="h-11 w-11 rounded-xl object-contain bg-white p-0.5 border border-[var(--border)]"
+              />
+              <div>
+                <p className="font-display text-base font-semibold text-[var(--text)] flex items-center gap-1.5">
+                  Verified Campus Desk
+                  <ShieldCheck className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                </p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  OTP-protected handovers
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-6">
+              <div>
+                <p className="text-xs text-[var(--text-muted)]">Recent found</p>
+                <p className="font-display text-2xl font-semibold text-[var(--text)]">
+                  {recentFound.length}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-[var(--text-muted)]">Items returned</p>
+                <p className="font-display text-2xl font-semibold text-[#9a4313] dark:text-[#ee935f]">
+                  {returnedCount}
+                </p>
+              </div>
+              <Link
+                to="/leaderboard"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#F2EDE4] dark:bg-[#22272E] px-4 py-2.5 text-xs font-semibold text-[var(--text)] hover:bg-[#E7E1D8] dark:hover:bg-[#2A3038] transition-colors"
+              >
+                <span>View top campus finders &amp; badges</span>
+                <ArrowRight className="h-4 w-4 text-[#9a4313] dark:text-[#ee935f]" />
+              </Link>
             </div>
           </div>
         </div>
@@ -283,7 +312,7 @@ export default function LandingPage() {
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
               Recently found around campus
             </h2>
-            <p className="text-sm text-[#516266] dark:text-[#9BA4AC]">
+            <p className="text-sm text-[var(--text-muted)]">
               Browse recently reported found items. Open an item to claim it at the desk.
             </p>
           </div>
@@ -372,14 +401,14 @@ export default function LandingPage() {
 
                   <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-xs text-[#516266] dark:text-[#9BA4AC]">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
                         <span className="inline-flex items-center gap-1 truncate">
-                          <MapPin className="h-3.5 w-3.5 shrink-0 text-accent-500" />
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-[#9a4313] dark:text-[#ee935f]" />
                           {item.location || 'Campus desk'}
                         </span>
                         <span className="shrink-0">{formatRelativeTime(createdAt)}</span>
                       </div>
-                      <h3 className="text-lg font-semibold text-[#132A2E] dark:text-[#F3EFEA] line-clamp-1">
+                      <h3 className="text-lg font-semibold text-[var(--text)] line-clamp-1">
                         {item.title}
                       </h3>
                     </div>
@@ -430,14 +459,14 @@ export default function LandingPage() {
                   key={item.step}
                   className="flex gap-4 rounded-2xl border border-[#E7E1D8] dark:border-[#2A3038] bg-white dark:bg-[#1A1E23] p-5"
                 >
-                  <span className="font-display text-xl font-semibold text-accent-500 shrink-0 w-8">
+                  <span className="font-display text-xl font-semibold text-[#9a4313] dark:text-[#ee935f] shrink-0 w-8">
                     {item.step}
                   </span>
                   <div className="space-y-1">
                     <h3 className="text-base font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
                       {item.title}
                     </h3>
-                    <p className="text-sm text-[#516266] dark:text-[#9BA4AC] leading-relaxed">
+                    <p className="text-sm text-[var(--text-muted)] leading-relaxed">
                       {item.body}
                     </p>
                   </div>
@@ -459,6 +488,7 @@ export default function LandingPage() {
         </div>
       </section>
       </ScrollReveal>
+      </div>
     </div>
   )
 }

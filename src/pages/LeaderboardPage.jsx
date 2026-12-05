@@ -48,7 +48,7 @@ function TopRankBadge({ rank }) {
     return (
       <span
         title="Rank #3"
-        className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#CD7F32] text-white font-display text-sm font-bold shadow-sm ring-2 ring-[#E89B54]/60"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#9A5616] text-white font-display text-sm font-bold shadow-sm ring-2 ring-[#E89B54]/60"
       >
         3
       </span>
@@ -132,21 +132,21 @@ export default function LeaderboardPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-fade-up">
-      <div className="relative overflow-hidden rounded-2xl border border-[#e2dacb] dark:border-[#273c47] bg-[var(--surface)] p-5 sm:p-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="relative isolate overflow-hidden rounded-2xl border border-[#e2dacb] dark:border-[#273c47] bg-[var(--surface)] p-5 sm:p-6 flex flex-wrap items-end justify-between gap-4">
         <SceneBackground
           scene="robot"
-          intensity="soft"
+          intensity="hero"
           position="absolute"
           imageClassName="object-cover object-right"
         />
-        <div className="relative z-10 space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-500">
+        <div className="relative z-10 rounded-xl bg-[var(--surface)] px-4 py-3 space-y-1 max-w-xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#9a4313] dark:text-[#ee935f]">
             Campus Karma &amp; Ranks
           </p>
           <h1 className="font-display text-3xl font-semibold text-[#132A2E] dark:text-[#F3EFEA]">
             Top Campus Finders
           </h1>
-          <p className="text-sm text-[#516266] dark:text-[#9BA4AC]">
+          <p className="text-sm text-[var(--text-muted)]">
             Points are awarded only when a found item is verified and returned at the Collection Office.
           </p>
         </div>
@@ -217,7 +217,7 @@ export default function LeaderboardPage() {
                     : 'border-[#E7E1D8] dark:border-[#2A3038] bg-[#FAF8F5] dark:bg-[#121518] hover:border-primary-400'
                 }`}
               >
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-accent-500">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#9a4313] dark:text-[#ee935f]">
                   Lv.{tier.level} · {unlocked ? 'Unlocked' : `${tier.minPoints} pts`}
                 </p>
                 <p className="text-sm font-semibold text-[#132A2E] dark:text-[#F3EFEA] mt-0.5">

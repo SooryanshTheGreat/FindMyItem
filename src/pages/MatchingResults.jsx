@@ -95,7 +95,7 @@ export default function MatchingResults() {
       <div className="flex flex-wrap justify-between items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Possible Matches</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-[var(--text-muted)]">
             Matches compare your lost report with items handed in as found.
           </p>
         </div>
@@ -103,7 +103,7 @@ export default function MatchingResults() {
           <Link to="/browse" className="text-slate-600 dark:text-slate-300 hover:underline">
             Browse Items
           </Link>
-          <Link to="/my-claims" className="text-primary-600 hover:underline">
+          <Link to="/my-claims" className="text-primary-700 dark:text-primary-400 hover:underline">
             View My Claims →
           </Link>
         </div>
@@ -111,7 +111,7 @@ export default function MatchingResults() {
 
       <Card title="Select Lost Item Report">
         {loadingLost ? (
-          <p className="text-sm text-slate-500">Loading lost items...</p>
+          <p className="text-sm text-[var(--text-muted)]">Loading lost items...</p>
         ) : error && lostItems.length === 0 ? (
           <p className="text-sm text-red-600">{error}</p>
         ) : lostItems.length === 0 ? (

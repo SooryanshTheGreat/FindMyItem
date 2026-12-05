@@ -15,12 +15,12 @@
 
   /* Semantic tokens — Light */
   --background: #faf6ee;
-  --surface: rgba(255, 255, 255, 0.94);
+  --surface: rgba(255, 255, 255, 0.95);
   --surface-raised: #ffffff;
   --border: #e2dacb;
   --input: #d2c8b8;
   --text: #132a2e;
-  --text-muted: #4b5d61;
+  --text-muted: #435559;
   --primary: #0f4c5c;
   --primary-foreground: #ffffff;
   --accent: #b85318;
@@ -63,7 +63,7 @@
   --border: #273c47;
   --input: #344d5b;
   --text: #f3efea;
-  --text-muted: #a6b7bf;
+  --text-muted: #b2c2ca;
   --primary: #4db3b7;
   --primary-foreground: #091216;
   --accent: #ee935f;
@@ -115,6 +115,12 @@
       box-shadow var(--duration-fast) var(--ease-standard),
       transform var(--duration-fast) var(--ease-standard);
   }
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted) !important;
+  opacity: 1 !important;
 }
 
 @keyframes fadeUp {

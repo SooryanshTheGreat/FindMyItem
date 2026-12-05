@@ -64,11 +64,14 @@ export function CountUpNumber({ value = 0, duration = 400, className = '' }) {
  * Once-only IntersectionObserver scroll-reveal wrapper (instant if reduced motion).
  */
 export function ScrollReveal({ children, className = '' }) {
-  const [visible, setVisible] = useState(false)
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const [visible, setVisible] = useState(prefersReduced)
   const ref = useRef(null)
 
   useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') {
+    if (prefersReduced || typeof IntersectionObserver === 'undefined') {
       setVisible(true)
       return undefined
     }
@@ -86,13 +89,13 @@ export function ScrollReveal({ children, className = '' }) {
       },
       { threshold: 0.05, rootMargin: '120px 0px' }
     )
-    const fallbackTimer = setTimeout(() => setVisible(true), 600)
+    const fallbackTimer = setTimeout(() => setVisible(true), 350)
     obs.observe(node)
     return () => {
       clearTimeout(fallbackTimer)
       obs.disconnect()
     }
-  }, [])
+  }, [prefersReduced])
 
   return (
     <div

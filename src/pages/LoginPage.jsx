@@ -184,7 +184,7 @@ export default function LoginPage({ initialMode = 'signin' }) {
             />
           </div>
           <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-500">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#9a4313] dark:text-[#ee935f]">
               Campus Lost &amp; Found Desk
             </p>
             <h2 className="font-display text-2xl font-semibold text-[var(--text)]">

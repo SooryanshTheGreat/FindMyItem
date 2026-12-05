@@ -347,7 +347,7 @@ export default function ClaimsManagement() {
 
       <Card>
         {loading ? (
-          <p className="text-sm text-slate-500">Loading claims...</p>
+          <p className="text-sm text-[var(--text-muted)]">Loading claims...</p>
         ) : claims.length === 0 ? (
           <p className="text-sm text-slate-500">No claims match the current filter.</p>
         ) : (

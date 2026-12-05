@@ -391,24 +391,24 @@ export function ItemDetailPage() {
 
               <dl className="grid grid-cols-2 gap-3 pt-2 text-sm">
                 <div>
-                  <dt className="text-xs text-slate-400 dark:text-slate-400">Colour</dt>
+                  <dt className="text-xs text-[var(--text-muted)]">Colour</dt>
                   <dd className="font-medium text-slate-800 dark:text-slate-100">{item.color || 'N/A'}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-400 dark:text-slate-400">Brand</dt>
+                  <dt className="text-xs text-[var(--text-muted)]">Brand</dt>
                   <dd className="font-medium text-slate-800 dark:text-slate-100">{item.brand || 'N/A'}</dd>
                 </div>
                 <div className="flex items-start gap-1.5">
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
                   <div>
-                    <dt className="text-xs text-slate-400 dark:text-slate-400">Location</dt>
+                    <dt className="text-xs text-[var(--text-muted)]">Location</dt>
                     <dd className="font-medium text-slate-800 dark:text-slate-100">{item.location || 'N/A'}</dd>
                   </div>
                 </div>
                 <div className="flex items-start gap-1.5">
                   <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
                   <div>
-                    <dt className="text-xs text-slate-400 dark:text-slate-400">Reported</dt>
+                    <dt className="text-xs text-[var(--text-muted)]">Reported</dt>
                     <dd
                       className="font-medium text-slate-800 dark:text-slate-100"
                       title={
@@ -427,7 +427,7 @@ export function ItemDetailPage() {
                   <div className="flex items-start gap-1.5 col-span-2">
                     <UserIcon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
                     <div>
-                      <dt className="text-xs text-slate-400 dark:text-slate-400">Reported By</dt>
+                      <dt className="text-xs text-[var(--text-muted)]">Reported By</dt>
                       <dd className="font-medium text-slate-800 dark:text-slate-100">
                         {formatReporterText(
                           {
@@ -444,7 +444,7 @@ export function ItemDetailPage() {
                   <div className="flex items-start gap-1.5 col-span-2">
                     <Tag className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
                     <div>
-                      <dt className="text-xs text-slate-400 dark:text-slate-400">Inventory</dt>
+                      <dt className="text-xs text-[var(--text-muted)]">Inventory</dt>
                       <dd className="font-medium text-slate-800 dark:text-slate-100">
                         {[item.tag_number && `Tag #${item.tag_number}`, item.shelf_location]
                           .filter(Boolean)

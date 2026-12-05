@@ -1,9 +1,9 @@
 import { ART_SCENES } from '../../assets/art/manifest.js'
 
 const INTENSITY_CLASSES = {
-  faint: 'opacity-[0.07] sm:opacity-[0.09] dark:opacity-[0.08] sm:dark:opacity-[0.11]',
-  soft: 'opacity-[0.11] sm:opacity-[0.14] dark:opacity-[0.12] sm:dark:opacity-[0.16]',
-  hero: 'opacity-[0.18] sm:opacity-[0.30] dark:opacity-[0.16] sm:dark:opacity-[0.24]',
+  faint: 'opacity-[0.07] sm:opacity-[0.09] dark:opacity-[0.09] sm:dark:opacity-[0.12]',
+  soft: 'opacity-[0.12] sm:opacity-[0.15] dark:opacity-[0.13] sm:dark:opacity-[0.18]',
+  hero: 'opacity-[0.62] dark:opacity-[0.48]',
 }
 
 function buildSrcSet(widthsObj, format) {
@@ -15,7 +15,8 @@ function buildSrcSet(widthsObj, format) {
 
 /**
  * Decorative illustrated scene backdrop with responsive AVIF/WebP srcset,
- * base64 placeholder, edge-fade CSS mask, and light/dark etching treatment.
+ * base64 placeholder, edge-fade CSS mask, and isolated -z-10 stacking.
+ * Never dims or overlaps foreground content.
  */
 export function SceneBackground({
   scene = 'quad',
@@ -34,22 +35,22 @@ export function SceneBackground({
 
   const defaultMask =
     intensity === 'hero'
-      ? 'radial-gradient(ellipse 85% 80% at 72% 48%, rgba(0,0,0,1) 35%, rgba(0,0,0,0) 95%)'
-      : 'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.85) 65%, rgba(0,0,0,0) 100%)'
+      ? 'radial-gradient(ellipse 88% 84% at 52% 48%, rgba(0,0,0,1) 42%, rgba(0,0,0,0) 98%)'
+      : 'linear-gradient(to bottom, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.85) 65%, rgba(0,0,0,0) 100%)'
 
   const resolvedMask = maskStyle || defaultMask
 
   return (
     <div
       aria-hidden="true"
-      className={`${position} inset-0 pointer-events-none select-none overflow-hidden z-0 ${className}`}
+      className={`${position} inset-0 pointer-events-none select-none overflow-hidden -z-10 ${className}`}
       style={{
         maskImage: resolvedMask,
         WebkitMaskImage: resolvedMask,
       }}
     >
       <div
-        className="absolute inset-0 bg-cover bg-center scale-105"
+        className={`absolute inset-0 bg-cover bg-center scale-105 ${opacityClass}`}
         style={{ backgroundImage: `url("${asset.placeholder}")` }}
       />
       <picture className="absolute inset-0 block h-full w-full">
@@ -64,10 +65,9 @@ export function SceneBackground({
           alt=""
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
-          className={`h-full w-full ${imageClassName} ${opacityClass} mix-blend-multiply dark:mix-blend-screen dark:grayscale-[0.65] dark:brightness-[0.65] dark:contrast-[1.1] transition-opacity duration-300`}
+          className={`h-full w-full ${imageClassName} ${opacityClass} transition-opacity duration-300`}
         />
       </picture>
-      <div className="hidden dark:block absolute inset-0 bg-[#0d171c]/45" />
     </div>
   )
 }

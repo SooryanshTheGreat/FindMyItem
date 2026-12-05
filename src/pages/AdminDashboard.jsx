@@ -105,7 +105,7 @@ export default function AdminDashboard() {
             <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
               Admin &amp; Custodian Overview
             </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-sm text-[var(--text-muted)]">
               Live claims pipeline, inventory reconciliation, and immutable audit trail.
             </p>
           </div>
