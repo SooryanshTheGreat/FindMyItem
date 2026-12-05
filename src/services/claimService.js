@@ -78,6 +78,26 @@ function maskVerificationNotes(notes) {
   return '*** [Hidden Private Answer] ***'
 }
 
+/**
+ * Documentary-evidence column names added by migration
+ * `20261206030000_claim_documentary_evidence.sql`.
+ * Kept as a constant so every claims query can opt in / out uniformly.
+ */
+const EVIDENCE_COLUMNS =
+  'documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type'
+
+/**
+ * Returns true when a Supabase / Postgres error indicates that one of the
+ * `documentary_evidence_*` columns is missing from the `claims` table
+ * (i.e. the schema migration has not been applied yet).
+ */
+function isEvidenceColumnsMissing(err) {
+  if (!err) return false
+  const msg = String(err.message || err.msg || '')
+  const code = err.code || err.postgres_code
+  return (code === '42703' || /column.*does not exist/i.test(msg)) && /documentary_evidence/i.test(msg)
+}
+
 function normalizeText(text) {
   return String(text ?? '')
     .toLowerCase()
@@ -425,18 +445,25 @@ export async function submitClaim({
     }
 
     // 3. Insert claim (map DB unique constraint violation 23505 to friendly message)
+    // Build insert payload: always include the base fields; only add evidence
+    // fields when they are provided (so a claim without evidence still works
+    // even if the columns don't exist yet in the schema).
+    const insertPayload = {
+      item_id: itemCheck.value,
+      claimant_id: claimantCheck.value,
+      claim_status: CLAIM_STATUSES.PENDING,
+      verification_notes: serializedAnswers,
+    }
+    if (evidence?.url || evidence?.filename || evidence?.size || evidence?.mimeType) {
+      insertPayload.documentary_evidence_url = evidence?.url || null
+      insertPayload.documentary_evidence_filename = evidence?.filename || null
+      insertPayload.documentary_evidence_size = evidence?.size || null
+      insertPayload.documentary_evidence_mime_type = evidence?.mimeType || null
+    }
+
     const { data: claim, error: insertError } = await supabaseAdmin
       .from('claims')
-      .insert({
-        item_id: itemCheck.value,
-        claimant_id: claimantCheck.value,
-        claim_status: CLAIM_STATUSES.PENDING,
-        verification_notes: serializedAnswers,
-        documentary_evidence_url: evidence?.url || null,
-        documentary_evidence_filename: evidence?.filename || null,
-        documentary_evidence_size: evidence?.size || null,
-        documentary_evidence_mime_type: evidence?.mimeType || null,
-      })
+      .insert(insertPayload)
       .select()
       .single()
 
@@ -450,6 +477,18 @@ export async function submitClaim({
       }
       if (insertError.message && insertError.message.includes('In a hurry? Visit the campus desk.')) {
         return errorResponse(insertError.message, insertError.message, ERROR_CODES.RATE_LIMITED)
+      }
+      // If the insert failed because the documentary-evidence columns do not
+      // exist yet (migration not applied) AND evidence was supplied, return a
+      // clear, actionable error instead of a generic database failure.
+      if (insertPayload.documentary_evidence_url !== undefined && isEvidenceColumnsMissing(insertError)) {
+        return errorResponse(
+          'Documentary evidence upload is not yet available on this deployment. ' +
+            'The database schema migration (20261206030000_claim_documentary_evidence.sql) ' +
+            'has not been applied. Please apply the migration and try again.',
+          'Documentary evidence schema not yet available. Migration required.',
+          ERROR_CODES.DATABASE_ERROR
+        )
       }
       return errorResponse(insertError, 'Failed to submit claim.', ERROR_CODES.DATABASE_ERROR)
     }
@@ -479,19 +518,25 @@ export async function validateOwnershipAnswers(claimId, reviewerId) {
     const authCheck = await verifyUserRole(reviewerId, ['ADMIN', 'CUSTODIAN'])
     if (!authCheck.authorized) return errorResponse(authCheck.error, authCheck.error, ERROR_CODES.UNAUTHORIZED)
 
-    const { data: claim, error: claimError } = await supabaseAdmin
-      .from('claims')
-      .select(`
-        id,
-        item_id,
-        claimant_id,
-        claim_status,
-        verification_notes,
-        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
+    const baseSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes,
         item:items!item_id (id, title, category, hidden_details)
-      `)
-      .eq('id', claimCheck.value)
-      .single()
+      `
+    const fullSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes,
+        ${EVIDENCE_COLUMNS},
+        item:items!item_id (id, title, category, hidden_details)
+      `
+
+    function buildQuery(select) {
+      return supabaseAdmin.from('claims').select(select).eq('id', claimCheck.value).single()
+    }
+
+    let { data: claim, error: claimError } = await buildQuery(fullSelect)
+    if (claimError && isEvidenceColumnsMissing(claimError)) {
+      console.warn('[validateOwnershipAnswers] Evidence columns not yet in schema; falling back to base select.')
+      ;({ data: claim, error: claimError } = await buildQuery(baseSelect))
+    }
 
     if (claimError || !claim) {
       return errorResponse(claimError || 'Claim not found.', 'Claim not found.', ERROR_CODES.NOT_FOUND)
@@ -538,22 +583,27 @@ export async function getClaimById(claimId) {
     const claimCheck = validateUuid(claimId, 'claimId')
     if (!claimCheck.valid) return errorResponse(claimCheck.error, claimCheck.error, ERROR_CODES.VALIDATION_ERROR)
 
-    const { data, error } = await supabaseAdmin
-      .from('claims')
-      .select(`
-        id,
-        item_id,
-        claimant_id,
-        claim_status,
-        verification_notes,
-        admin_remarks,
-        created_at,
-        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
+    const baseSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes, admin_remarks, created_at,
         claimant:profiles!claimant_id (id, full_name, email, role),
         item:items!item_id (id, title, category, status, shelf_location, tag_number)
-      `)
-      .eq('id', claimCheck.value)
-      .single()
+      `
+    const fullSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes, admin_remarks, created_at,
+        ${EVIDENCE_COLUMNS},
+        claimant:profiles!claimant_id (id, full_name, email, role),
+        item:items!item_id (id, title, category, status, shelf_location, tag_number)
+      `
+
+    function buildQuery(select) {
+      return supabaseAdmin.from('claims').select(select).eq('id', claimCheck.value).single()
+    }
+
+    let { data, error } = await buildQuery(fullSelect)
+    if (error && isEvidenceColumnsMissing(error)) {
+      console.warn('[getClaimById] Evidence columns not yet in schema; falling back to base select.')
+      ;({ data, error } = await buildQuery(baseSelect))
+    }
 
     if (error || !data) {
       return errorResponse(error || 'Claim not found.', 'Claim not found.', ERROR_CODES.NOT_FOUND)
@@ -577,20 +627,41 @@ export async function getClaimsByItem(itemId) {
     const itemCheck = validateUuid(itemId, 'itemId')
     if (!itemCheck.valid) return errorResponse(itemCheck.error, itemCheck.error, ERROR_CODES.VALIDATION_ERROR)
 
-    const { data, error } = await supabaseAdmin
-      .from('claims')
-      .select(`
+    const baseSelect = `
         id,
         item_id,
         claimant_id,
-        status,
-        answers,
+        claim_status,
+        verification_notes,
         admin_remarks,
         created_at,
         claimant:profiles!claimant_id (id, full_name, email, role)
-      `)
-      .eq('item_id', itemCheck.value)
-      .order('created_at', { ascending: false })
+      `
+    const fullSelect = `
+        id,
+        item_id,
+        claimant_id,
+        claim_status,
+        verification_notes,
+        admin_remarks,
+        created_at,
+        ${EVIDENCE_COLUMNS},
+        claimant:profiles!claimant_id (id, full_name, email, role)
+      `
+
+    function buildQuery(select) {
+      return supabaseAdmin
+        .from('claims')
+        .select(select)
+        .eq('item_id', itemCheck.value)
+        .order('created_at', { ascending: false })
+    }
+
+    let { data, error } = await buildQuery(fullSelect)
+    if (error && isEvidenceColumnsMissing(error)) {
+      console.warn('[getClaimsByItem] Evidence columns not yet in schema; falling back to base select.')
+      ;({ data, error } = await buildQuery(baseSelect))
+    }
 
     if (error) {
       return errorResponse(error, 'Failed to fetch claims for item.', ERROR_CODES.DATABASE_ERROR)
@@ -614,21 +685,29 @@ export async function getClaimsByUser(claimantId) {
     const claimantCheck = validateUuid(claimantId, 'claimantId')
     if (!claimantCheck.valid) return errorResponse(claimantCheck.error, claimantCheck.error, ERROR_CODES.VALIDATION_ERROR)
 
-    const { data, error } = await supabaseAdmin
-      .from('claims')
-      .select(`
-        id,
-        item_id,
-        claimant_id,
-        claim_status,
-        verification_notes,
-        admin_remarks,
-        created_at,
-        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
+    const baseSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes, admin_remarks, created_at,
         item:items!item_id (id, title, category, status, photo_url, location)
-      `)
-      .eq('claimant_id', claimantCheck.value)
-      .order('created_at', { ascending: false })
+      `
+    const fullSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes, admin_remarks, created_at,
+        ${EVIDENCE_COLUMNS},
+        item:items!item_id (id, title, category, status, photo_url, location)
+      `
+
+    function buildQuery(select) {
+      return supabaseAdmin
+        .from('claims')
+        .select(select)
+        .eq('claimant_id', claimantCheck.value)
+        .order('created_at', { ascending: false })
+    }
+
+    let { data, error } = await buildQuery(fullSelect)
+    if (error && isEvidenceColumnsMissing(error)) {
+      console.warn('[getClaimsByUser] Evidence columns not yet in schema; falling back to base select.')
+      ;({ data, error } = await buildQuery(baseSelect))
+    }
 
     if (error) {
       return errorResponse(error, 'Failed to fetch claims for user.', ERROR_CODES.DATABASE_ERROR)
@@ -666,23 +745,32 @@ export async function getPendingClaims({
       ? [CLAIM_STATUSES.PENDING, CLAIM_STATUSES.ADMIN_REVIEW]
       : [CLAIM_STATUSES.PENDING]
 
-    const { data, error } = await supabaseAdmin
-      .from('claims')
-      .select(`
-        id,
-        item_id,
-        claimant_id,
-        claim_status,
-        verification_notes,
-        admin_remarks,
-        created_at,
-        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
+    const baseSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes, admin_remarks, created_at,
         claimant:profiles!claimant_id (id, full_name, email, role),
         item:items!item_id (id, title, category, brand, color, status, shelf_location, tag_number)
-      `)
-      .in('claim_status', targetStatuses)
-      .order('created_at', { ascending: true })
-      .limit(safeLimit)
+      `
+    const fullSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes, admin_remarks, created_at,
+        ${EVIDENCE_COLUMNS},
+        claimant:profiles!claimant_id (id, full_name, email, role),
+        item:items!item_id (id, title, category, brand, color, status, shelf_location, tag_number)
+      `
+
+    function buildQuery(select) {
+      return supabaseAdmin
+        .from('claims')
+        .select(select)
+        .in('claim_status', targetStatuses)
+        .order('created_at', { ascending: true })
+        .limit(safeLimit)
+    }
+
+    let { data, error } = await buildQuery(fullSelect)
+    if (error && isEvidenceColumnsMissing(error)) {
+      console.warn('[getPendingClaims] Evidence columns not yet in schema; falling back to base select.')
+      ;({ data, error } = await buildQuery(baseSelect))
+    }
 
     if (error) {
       return errorResponse(error, 'Failed to fetch pending claims.', ERROR_CODES.DATABASE_ERROR)
@@ -715,28 +803,39 @@ export async function listClaims({ reviewerId, status = null, limit = 50 } = {})
     }
 
     const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200)
-    let query = supabaseAdmin
-      .from('claims')
-      .select(`
-        id,
-        item_id,
-        claimant_id,
-        claim_status,
-        verification_notes,
-        admin_remarks,
-        created_at,
-        documentary_evidence_url, documentary_evidence_filename, documentary_evidence_size, documentary_evidence_mime_type,
-        claimant:profiles!claimant_id (id, full_name, email, role),
-        item:items!item_id (id, title, category, brand, color, status, shelf_location, tag_number, created_by, logged_by_staff_id, proxy_reporter_id, reporter_student_id)
-      `)
-      .order('created_at', { ascending: false })
-      .limit(safeLimit)
 
-    if (status) {
-      query = query.eq('claim_status', status)
+    // Build the select strings: try with evidence columns first; fall back to
+    // the base select when the schema migration has not been applied yet.
+    const claimantSelect = 'claimant:profiles!claimant_id (id, full_name, email, role)'
+    const itemSelect =
+      'item:items!item_id (id, title, category, brand, color, status, shelf_location, tag_number, created_by, logged_by_staff_id, proxy_reporter_id, reporter_student_id)'
+    const baseSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes, admin_remarks, created_at,
+        ${claimantSelect},
+        ${itemSelect}
+      `
+    const fullSelect = `
+        id, item_id, claimant_id, claim_status, verification_notes, admin_remarks, created_at,
+        ${EVIDENCE_COLUMNS},
+        ${claimantSelect},
+        ${itemSelect}
+      `
+
+    function buildQuery(select) {
+      let q = supabaseAdmin
+        .from('claims')
+        .select(select)
+        .order('created_at', { ascending: false })
+        .limit(safeLimit)
+      if (status) q = q.eq('claim_status', status)
+      return q
     }
 
-    const { data, error } = await query
+    let { data, error } = await buildQuery(fullSelect)
+    if (error && isEvidenceColumnsMissing(error)) {
+      console.warn('[listClaims] Evidence columns not yet in schema; falling back to base select.')
+      ;({ data, error } = await buildQuery(baseSelect))
+    }
     if (error) {
       return errorResponse(error, 'Failed to list claims.', ERROR_CODES.DATABASE_ERROR)
     }
@@ -764,10 +863,9 @@ export async function listClaims({ reviewerId, status = null, limit = 50 } = {})
 
     const enriched = claims.map((c) => ({
       ...c,
-      verification_notes: maskVerificationNotes(c.verification_notes),
-      ...c,
       item: c.item ? (itemById.get(c.item.id) || c.item) : null,
       claimant_rejected_30d: rejected30dCounts[c.claimant_id] || 0,
+      verification_notes: maskVerificationNotes(c.verification_notes),
     }))
 
     return successResponse(enriched)

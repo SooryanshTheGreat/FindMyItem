@@ -23,17 +23,21 @@ export default function ClaimsManagement() {
   const [issuedOtp, setIssuedOtp] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [listError, setListError] = useState(null)
   
   const [loadingEvidence, setLoadingEvidence] = useState(false)
 
   const loadClaims = useCallback(async () => {
     setLoading(true)
+    setListError(null)
     const query = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : ''
     const res = await api.get(`/admin/claims${query}`)
     if (res.success) {
       setClaims(res.data || [])
     } else {
-      toast.error(res.error || 'Failed to load claims')
+      const errMsg = res.error || 'Failed to load claims'
+      setListError(errMsg)
+      toast.error(errMsg)
     }
     setLoading(false)
   }, [statusFilter])
@@ -372,6 +376,13 @@ const openVerificationPanel = async (claimId, { preserveOtp = false } = {}) => {
       <Card>
         {loading ? (
           <p className="text-sm text-[var(--text-muted)]">Loading claims...</p>
+        ) : listError ? (
+          <div className="space-y-3 text-sm">
+            <p className="text-red-600 dark:text-red-400">{listError}</p>
+            <Button size="sm" variant="outline" onClick={loadClaims}>
+              Retry
+            </Button>
+          </div>
         ) : claims.length === 0 ? (
           <p className="text-sm text-slate-500">No claims match the current filter.</p>
         ) : (
