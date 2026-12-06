@@ -13,6 +13,9 @@ import { FOUND_ORIGINALS_BUCKET, processAndUploadItemPhoto } from '../src/servic
 import { processAndUploadEvidence, getEvidenceSignedUrl } from '../src/services/evidenceService.js'
 import { enrichItemsWithReporter } from '../src/services/reporterDisplay.js'
 import { ERROR_CODES, validateUuid } from '../src/services/serviceUtils.js'
+import { normalizeIndianMobile } from '../src/utils/phone.js'
+import { maskStudentId } from '../src/utils/maskStudentId.js'
+import { OFFICE_INFO } from './config/office.js'
 
 const PORT = Number(process.env.API_PORT || process.env.PORT || 3001)
 
@@ -31,7 +34,7 @@ const supabaseAuthVerifier = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 // Canonical public projection for items (supabase/schema.sql). `hidden_details`
 // is deliberately absent, and there is no `custodian_id` column.
 const SAFE_ITEM_COLUMNS =
-  'id, type, category, title, description, color, brand, date_lost_or_found, location, photo_url, created_by, logged_by_staff_id, proxy_reporter_id, reporter_student_id, status, tag_number, shelf_location, reward_amount_inr, reward_note, reward_status, created_at'
+  'id, type, category, title, description, color, brand, date_lost_or_found, location, photo_url, created_by, logged_by_staff_id, proxy_reporter_id, reporter_student_id, status, tag_number, shelf_location, reward_amount_inr, reward_note, reward_status, dropoff_ref, dropoff_deadline, received_at, received_by, receipt_id, condition_notes, is_dropoff_expired, last_dropoff_note, related_lost_item_id, created_at'
 
 function mapErrorStatus(code) {
   switch (code) {
@@ -201,6 +204,15 @@ app.use('/api/admin', adminLimiter)
 app.use(['/api/claims', '/api/handover/verify'], strictLimiter)
 app.use(express.json({ limit: '100kb' }))
 
+async function hasUserPhone(userId) {
+  const { data } = await supabaseAdmin
+    .from('profile_contacts')
+    .select('user_id')
+    .eq('user_id', userId)
+    .maybeSingle()
+  return Boolean(data?.user_id)
+}
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true })
 })
@@ -260,6 +272,13 @@ app.post(
   }),
   async (req, res) => {
     try {
+      if (!(await hasUserPhone(req.auth.userId))) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please add your phone number before reporting an item.',
+          code: 'PHONE_REQUIRED',
+        })
+      }
       const itemType = String(req.query.type || req.headers['x-item-type'] || 'found')
       const result = await processAndUploadItemPhoto(req.body, {
         itemType,
@@ -309,7 +328,7 @@ app.get('/api/items', authenticate, async (req, res) => {
       }
     }
     if (req.query.open === '1') {
-      query = query.not('status', 'in', '("returned","disposed","transferred","removed")')
+      query = query.not('status', 'in', '("returned","disposed","transferred","removed")').eq('is_dropoff_expired', false)
     }
 
     const { data, error } = await query
@@ -317,8 +336,26 @@ app.get('/api/items', authenticate, async (req, res) => {
       console.error('[GET /api/items] DB error:', error.message)
       return res.status(500).json({ success: false, error: 'Failed to load items.', code: ERROR_CODES.DATABASE_ERROR })
     }
-    const enriched = await enrichItemsWithReporter(data || [], { isStaff })
-    return res.json({ success: true, data: enriched })
+    const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000
+    const dropoffCutoff = Date.now() - fourteenDaysMs
+    const visibleRows = (data || []).filter((it) => {
+      if (req.query.mine === '1') return true
+      if (it.type === 'found' && it.status === 'reported') {
+        if (it.is_dropoff_expired) return false
+        const ts = it.created_at ? new Date(it.created_at).getTime() : NaN
+        if (!Number.isNaN(ts) && ts < dropoffCutoff) return false
+      }
+      return true
+    })
+    const enriched = await enrichItemsWithReporter(visibleRows, { isStaff })
+    const sanitized = enriched.map((it) => {
+      if (isStaff || it.created_by === req.auth.userId) return it
+      const copy = { ...it }
+      delete copy.dropoff_ref
+      delete copy.last_dropoff_note
+      return copy
+    })
+    return res.json({ success: true, data: sanitized })
   } catch (err) {
     console.error('[GET /api/items]', err)
     return res.status(500).json({ success: false, error: 'Failed to load items.', code: ERROR_CODES.INTERNAL_ERROR })
@@ -484,23 +521,49 @@ app.get('/api/matches', authenticate, async (req, res) => {
       .from('items')
       .select(SAFE_ITEM_COLUMNS)
       .eq('type', 'found')
-      .not('status', 'in', '("returned","disposed","transferred","removed","claimed")')
+      .in('status', ['in_stock', 'in_custody'])
 
     if (foundErr) {
       console.error('[GET /api/matches] DB error:', foundErr.message)
       return res.status(500).json({ success: false, error: 'Failed to fetch found items.', code: ERROR_CODES.DATABASE_ERROR })
     }
 
-    const matches = findMatches(lostItem, foundItems || [])
+    const scoredMatches = findMatches(lostItem, foundItems || [])
+    const directLinked = (foundItems || []).filter((f) => f.related_lost_item_id === lostItemId)
+    const scoredMap = new Map(scoredMatches.map((m) => [m.item.id, m]))
+    const orderedMatches = []
+    for (const linkedItem of directLinked) {
+      const existing = scoredMap.get(linkedItem.id)
+      orderedMatches.push({
+        ...(existing || { item: linkedItem, reasons: ['Reported against your lost item'] }),
+        item: linkedItem,
+        score: Math.max(existing?.score || 0, 98),
+        confidence: 'High',
+        isDirectLostLink: true,
+      })
+      scoredMap.delete(linkedItem.id)
+    }
+    for (const m of scoredMatches) {
+      if (scoredMap.has(m.item.id)) orderedMatches.push(m)
+    }
+
     const enrichedItems = await enrichItemsWithReporter(
-      matches.map((m) => m.item),
+      orderedMatches.map((m) => m.item),
       { isStaff }
     )
     const itemById = new Map(enrichedItems.map((it) => [it.id, it]))
-    const enrichedMatches = matches.map((m) => ({
-      ...m,
-      item: itemById.get(m.item.id) || m.item,
-    }))
+    const enrichedMatches = orderedMatches.map((m) => {
+      let item = itemById.get(m.item.id) || m.item
+      if (m.isDirectLostLink && !isStaff) {
+        item = {
+          ...item,
+          reporter: null,
+          reporter_student_id: null,
+          photo_url: null,
+        }
+      }
+      return { ...m, item }
+    })
     return res.json({ success: true, data: enrichedMatches })
   } catch (err) {
     console.error('[GET /api/matches]', err)
@@ -510,6 +573,13 @@ app.get('/api/matches', authenticate, async (req, res) => {
 
 // Claimant routes (claimantId ALWAYS from verified JWT)
 app.post('/api/claims', authenticate, async (req, res) => {
+  if (!(await hasUserPhone(req.auth.userId))) {
+    return res.status(400).json({
+      success: false,
+      error: 'Please add your phone number before submitting a claim.',
+      code: 'PHONE_REQUIRED',
+    })
+  }
   const { itemId, answers, evidence } = req.body || {}
   const result = await claimService.submitClaim({
     itemId,
@@ -518,6 +588,104 @@ app.post('/api/claims', authenticate, async (req, res) => {
     evidence,
   })
   return sendServiceResult(res, result, 201)
+})
+
+// Authenticated item report API (enforces PHONE_REQUIRED)
+app.post('/api/items', authenticate, async (req, res) => {
+  try {
+    if (!(await hasUserPhone(req.auth.userId))) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please add your phone number before reporting an item.',
+        code: 'PHONE_REQUIRED',
+      })
+    }
+    const b = req.body || {}
+    const relatedLostIdRaw = b.related_lost_item_id || b.relatedLostItemId || null
+    let relatedLostItemId = null
+    let inheritedCategory = null
+    let inheritedTitle = null
+
+    if (relatedLostIdRaw) {
+      const lostCheck = validateUuid(relatedLostIdRaw, 'related_lost_item_id')
+      if (!lostCheck.valid) {
+        return res.status(400).json({ success: false, error: lostCheck.error, code: ERROR_CODES.VALIDATION_ERROR })
+      }
+      relatedLostItemId = lostCheck.value
+      const { data: lostTarget, error: lostErr } = await supabaseAdmin
+        .from('items')
+        .select('id, type, status, created_by, category, title')
+        .eq('id', relatedLostItemId)
+        .maybeSingle()
+
+      if (lostErr || !lostTarget) {
+        return res.status(404).json({ success: false, error: 'Referenced lost item not found.', code: ERROR_CODES.NOT_FOUND })
+      }
+      if (lostTarget.type !== 'lost') {
+        return res.status(400).json({ success: false, error: 'Referenced item is not a lost report.', code: ERROR_CODES.VALIDATION_ERROR })
+      }
+      if (['returned', 'disposed', 'transferred', 'removed'].includes(String(lostTarget.status || '').toLowerCase())) {
+        return res.status(400).json({ success: false, error: 'This lost report is already closed.', code: ERROR_CODES.VALIDATION_ERROR })
+      }
+      if (lostTarget.created_by && lostTarget.created_by === req.auth.userId) {
+        return res.status(403).json({ success: false, error: 'You cannot report finding your own lost item.', code: ERROR_CODES.UNAUTHORIZED })
+      }
+      inheritedCategory = lostTarget.category
+      inheritedTitle = `Found: ${lostTarget.title}`
+    }
+
+    const type = relatedLostItemId ? 'found' : String(b.type || 'lost').toLowerCase()
+    if (type !== 'lost' && type !== 'found') {
+      return res.status(400).json({ success: false, error: 'Invalid item type.', code: ERROR_CODES.VALIDATION_ERROR })
+    }
+    const title = String(b.title || inheritedTitle || '').trim()
+    const description = String(b.description || '').trim()
+    const location = String(b.location || '').trim()
+    if (title.length < 3 || title.length > 120) {
+      return res.status(400).json({ success: false, error: 'Title must be between 3 and 120 characters.', code: ERROR_CODES.VALIDATION_ERROR })
+    }
+    if (description.length < 10 || description.length > 2000) {
+      return res.status(400).json({ success: false, error: 'Description must be between 10 and 2000 characters.', code: ERROR_CODES.VALIDATION_ERROR })
+    }
+    if (location.length < 2 || location.length > 120) {
+      return res.status(400).json({ success: false, error: 'Location must be between 2 and 120 characters.', code: ERROR_CODES.VALIDATION_ERROR })
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('items')
+      .insert({
+        type,
+        category: String(b.category || inheritedCategory || 'Other').trim(),
+        title,
+        description,
+        color: String(b.color || b.colour || '').trim(),
+        brand: String(b.brand || '').trim(),
+        location,
+        date_lost_or_found: b.date_lost_or_found || b.incident_date || new Date().toISOString().slice(0, 10),
+        hidden_details: type === 'found' ? String(b.hidden_details || b.private_details || '').trim() : '',
+        photo_url: b.photo_url || null,
+        related_lost_item_id: relatedLostItemId,
+        created_by: req.auth.userId,
+        status: 'reported',
+      })
+      .select(SAFE_ITEM_COLUMNS)
+      .single()
+
+    if (error || !data) {
+      if (error?.code === '23505') {
+        return res.status(409).json({
+          success: false,
+          error: 'You already have an active "I found this" report for this lost item.',
+          code: ERROR_CODES.DUPLICATE_CONFLICT,
+        })
+      }
+      return res.status(400).json({ success: false, error: error?.message || 'Failed to report item.', code: ERROR_CODES.VALIDATION_ERROR })
+    }
+    return res.status(201).json({ success: true, data })
+  } catch (err) {
+    console.error('[POST /api/items]', err)
+    return res.status(500).json({ success: false, error: 'Failed to report item.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
 })
 
 app.get('/api/claims/mine', authenticate, async (req, res) => {
@@ -664,6 +832,106 @@ app.get('/api/notifications', authenticate, async (req, res) => {
   }
 })
 
+// Own contact phone routes
+app.get('/api/profile/contact', authenticate, async (req, res) => {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('profile_contacts')
+      .select('phone, updated_at')
+      .eq('user_id', req.auth.userId)
+      .maybeSingle()
+    if (error) {
+      return res.status(500).json({ success: false, error: 'Failed to load contact.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+    return res.json({
+      success: true,
+      data: {
+        has_phone: Boolean(data?.phone),
+        phone: data?.phone || null,
+        updated_at: data?.updated_at || null,
+      },
+    })
+  } catch (err) {
+    console.error('[GET /api/profile/contact]', err)
+    return res.status(500).json({ success: false, error: 'Failed to load contact.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+app.put('/api/profile/contact', authenticate, async (req, res) => {
+  try {
+    const normalized = normalizeIndianMobile(req.body?.phone)
+    if (!normalized) {
+      return res.status(400).json({
+        success: false,
+        error: 'Enter a valid Indian mobile number (10 digits starting 6-9, optional +91).',
+        code: ERROR_CODES.VALIDATION_ERROR,
+      })
+    }
+
+    const { error: upsertErr } = await supabaseAdmin
+      .from('profile_contacts')
+      .upsert(
+        { user_id: req.auth.userId, phone: normalized, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id' }
+      )
+    if (upsertErr) {
+      return res.status(400).json({ success: false, error: upsertErr.message, code: ERROR_CODES.VALIDATION_ERROR })
+    }
+
+    await supabaseAdmin.from('audit_logs').insert({
+      actor_id: req.auth.userId,
+      action: 'PHONE_CHANGED',
+      entity_type: 'profile',
+      entity_id: req.auth.userId,
+      details: { changed: true },
+    })
+
+    return res.json({ success: true, data: { has_phone: true, phone: normalized } })
+  } catch (err) {
+    console.error('[PUT /api/profile/contact]', err)
+    return res.status(500).json({ success: false, error: 'Failed to update contact.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// Staff-only contact lookup (rate-limited; writes PHONE_VIEWED audit without phone number)
+app.get('/api/staff/users/:id/contact', authenticate, requireRole(['CUSTODIAN', 'ADMIN']), strictLimiter, async (req, res) => {
+  try {
+    const idCheck = validateUuid(req.params.id, 'userId')
+    if (!idCheck.valid) {
+      return res.status(400).json({ success: false, error: idCheck.error, code: ERROR_CODES.VALIDATION_ERROR })
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('profile_contacts')
+      .select('user_id, phone')
+      .eq('user_id', idCheck.value)
+      .maybeSingle()
+
+    if (error) {
+      return res.status(500).json({ success: false, error: 'Failed to load user contact.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+
+    await supabaseAdmin.from('audit_logs').insert({
+      actor_id: req.auth.userId,
+      action: 'PHONE_VIEWED',
+      entity_type: 'profile',
+      entity_id: idCheck.value,
+      details: { staff_id: req.auth.userId, target_user_id: idCheck.value },
+    })
+
+    return res.json({
+      success: true,
+      data: {
+        user_id: idCheck.value,
+        phone: data?.phone || null,
+      },
+    })
+  } catch (err) {
+    console.error('[GET /api/staff/users/:id/contact]', err)
+    return res.status(500).json({ success: false, error: 'Failed to load user contact.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
 // Staff-only student lookup (never leaks email or PII)
 app.get('/api/staff/student-lookup', authenticate, requireRole(['CUSTODIAN', 'ADMIN']), async (req, res) => {
   try {
@@ -762,6 +1030,348 @@ app.post('/api/staff/items/on-behalf', authenticate, requireRole(['CUSTODIAN', '
   } catch (err) {
     console.error('[POST /api/staff/items/on-behalf]', err)
     return res.status(500).json({ success: false, error: 'Failed to create on-behalf report.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// User's own reports with per-item Karma breakdown
+app.get('/api/my-reports', authenticate, async (req, res) => {
+  try {
+    const { data: items, error: itemsErr } = await supabaseAdmin
+      .from('items')
+      .select(SAFE_ITEM_COLUMNS)
+      .eq('created_by', req.auth.userId)
+      .order('created_at', { ascending: false })
+      .limit(200)
+
+    if (itemsErr) {
+      return res.status(500).json({ success: false, error: 'Failed to load your reports.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+
+    const { data: events, error: eventsErr } = await supabaseAdmin
+      .from('points_events')
+      .select('item_id, points, reason, revoked_at, created_at')
+      .eq('user_id', req.auth.userId)
+      .is('revoked_at', null)
+
+    if (eventsErr) {
+      return res.status(500).json({ success: false, error: 'Failed to load karma breakdown.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+
+    const karmaByItem = new Map()
+    for (const ev of events || []) {
+      if (!ev.item_id) continue
+      const entry = karmaByItem.get(ev.item_id) || { total: 0, officeReceipt: 0, handoverVerified: 0 }
+      const pts = Number(ev.points) || 0
+      entry.total += pts
+      if (ev.reason === 'office_receipt') entry.officeReceipt += pts
+      if (ev.reason === 'handover_verified') entry.handoverVerified += pts
+      karmaByItem.set(ev.item_id, entry)
+    }
+
+    const rows = (items || []).map((item) => ({
+      ...item,
+      karma: karmaByItem.get(item.id) || { total: 0, officeReceipt: 0, handoverVerified: 0 },
+    }))
+
+    return res.json({ success: true, data: rows })
+  } catch (err) {
+    console.error('[GET /api/my-reports]', err)
+    return res.status(500).json({ success: false, error: 'Failed to load your reports.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// Receipt lookup (login required; visible only to finder or staff)
+app.get('/api/receipts/:receiptId', authenticate, async (req, res) => {
+  try {
+    const receiptId = String(req.params.receiptId || '').trim().toUpperCase()
+    if (!/^FMI-\d{4}-\d{6}$/.test(receiptId)) {
+      return res.status(400).json({ success: false, error: 'Invalid receipt ID format.', code: ERROR_CODES.VALIDATION_ERROR })
+    }
+
+    const { data: item, error } = await supabaseAdmin
+      .from('items')
+      .select(SAFE_ITEM_COLUMNS)
+      .eq('receipt_id', receiptId)
+      .maybeSingle()
+
+    if (error) {
+      return res.status(500).json({ success: false, error: 'Failed to load receipt.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Receipt not found.', code: ERROR_CODES.NOT_FOUND })
+    }
+
+    const isStaff = ['ADMIN', 'CUSTODIAN'].includes(req.auth.role)
+    const isFinder = item.created_by && item.created_by === req.auth.userId
+    if (!isStaff && !isFinder) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: you can only view receipts for items you handed in.',
+        code: ERROR_CODES.UNAUTHORIZED,
+      })
+    }
+
+    let custodianName = 'Campus Custodian'
+    if (item.received_by) {
+      const { data: cust } = await supabaseAdmin
+        .from('profiles')
+        .select('full_name')
+        .eq('id', item.received_by)
+        .maybeSingle()
+      if (cust?.full_name) custodianName = cust.full_name
+    }
+
+    const [enriched] = await enrichItemsWithReporter([item], { isStaff })
+    return res.json({
+      success: true,
+      data: {
+        receipt_id: item.receipt_id,
+        received_at: item.received_at,
+        custodian_name: custodianName,
+        office: OFFICE_INFO,
+        item: enriched || item,
+      },
+    })
+  } catch (err) {
+    console.error('[GET /api/receipts/:receiptId]', err)
+    return res.status(500).json({ success: false, error: 'Failed to load receipt.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// Staff-only: Expected drop-offs queue (awaiting items)
+app.get('/api/staff/dropoffs', authenticate, requireRole(['CUSTODIAN', 'ADMIN']), async (req, res) => {
+  try {
+    const filter = String(req.query.filter || 'all').toLowerCase()
+    const search = String(req.query.search || '').trim().toLowerCase()
+
+    const { data: items, error } = await supabaseAdmin
+      .from('items')
+      .select(SAFE_ITEM_COLUMNS)
+      .eq('type', 'found')
+      .eq('status', 'reported')
+      .eq('is_dropoff_expired', false)
+      .order('dropoff_deadline', { ascending: true })
+      .limit(200)
+
+    if (error) {
+      return res.status(500).json({ success: false, error: 'Failed to load expected drop-offs.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+
+    const enriched = await enrichItemsWithReporter(items || [], { isStaff: true })
+    const now = Date.now()
+    const todayStart = new Date()
+    todayStart.setHours(0, 0, 0, 0)
+    const todayEnd = new Date()
+    todayEnd.setHours(23, 59, 59, 999)
+
+    const mapped = enriched.map((it) => {
+      const deadlineTs = it.dropoff_deadline ? new Date(it.dropoff_deadline).getTime() : null
+      const overdue = Boolean(deadlineTs && deadlineTs < now)
+      const dueToday = Boolean(deadlineTs && deadlineTs >= todayStart.getTime() && deadlineTs <= todayEnd.getTime())
+      const rawStudentId = it.reporter?.student_id || it.reporter_student_id || ''
+      const finderName = it.reporter?.full_name || 'Campus Member'
+      return {
+        ...it,
+        overdue,
+        due_today: dueToday,
+        finder_name: finderName,
+        masked_student_id: rawStudentId ? maskStudentId(rawStudentId) : '-',
+        _raw_student_id: rawStudentId,
+      }
+    })
+
+    const filtered = mapped.filter((row) => {
+      if (filter === 'overdue' && !row.overdue) return false
+      if (filter === 'today' && !row.due_today) return false
+      if (search) {
+        const hay = [
+          row.dropoff_ref,
+          row.title,
+          row.finder_name,
+          row.masked_student_id,
+          row._raw_student_id,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        if (!hay.includes(search)) return false
+      }
+      return true
+    })
+
+    const cleaned = filtered.map(({ _raw_student_id, ...rest }) => rest)
+    return res.json({ success: true, data: cleaned })
+  } catch (err) {
+    console.error('[GET /api/staff/dropoffs]', err)
+    return res.status(500).json({ success: false, error: 'Failed to load expected drop-offs.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// Staff-only: Mark an expected drop-off as received at the office (single transaction RPC)
+app.post('/api/staff/dropoffs/:id/receive', authenticate, requireRole(['CUSTODIAN', 'ADMIN']), async (req, res) => {
+  try {
+    const idCheck = validateUuid(req.params.id, 'itemId')
+    if (!idCheck.valid) {
+      return res.status(400).json({ success: false, error: idCheck.error, code: ERROR_CODES.VALIDATION_ERROR })
+    }
+
+    const b = req.body || {}
+    const shelfLocation = String(b.shelfLocation ?? b.shelf_location ?? '').trim()
+    const tagNumber = b.tagNumber ?? b.tag_number ?? null
+    const conditionNotes = b.conditionNotes ?? b.condition_notes ?? null
+    const photoUrl = b.photoUrl ?? b.photo_url ?? null
+    const hasPhysicalItem = b.hasPhysicalItem ?? b.has_physical_item
+
+    if (hasPhysicalItem !== true) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please confirm "I have the physical item" before receiving.',
+        code: ERROR_CODES.VALIDATION_ERROR,
+      })
+    }
+    if (!shelfLocation) {
+      return res.status(400).json({
+        success: false,
+        error: 'Shelf location is required.',
+        code: ERROR_CODES.VALIDATION_ERROR,
+      })
+    }
+
+    const { data, error } = await supabaseAdmin.rpc('receive_item_at_office', {
+      p_item_id: idCheck.value,
+      p_staff_id: req.auth.userId,
+      p_shelf_location: shelfLocation,
+      p_tag_number: tagNumber ? String(tagNumber).trim() : null,
+      p_condition_notes: conditionNotes ? String(conditionNotes).trim() : null,
+      p_photo_url: photoUrl ? String(photoUrl).trim() : null,
+    })
+
+    if (error) {
+      const msg = error.message || 'Failed to receive item.'
+      if (/cannot receive an item they reported themselves/i.test(msg)) {
+        return res.status(403).json({ success: false, error: msg, code: ERROR_CODES.UNAUTHORIZED })
+      }
+      if (/only custodians|admins/i.test(msg)) {
+        return res.status(403).json({ success: false, error: msg, code: ERROR_CODES.UNAUTHORIZED })
+      }
+      if (/not found/i.test(msg)) {
+        return res.status(404).json({ success: false, error: msg, code: ERROR_CODES.NOT_FOUND })
+      }
+      if (/duplicate key|tag_number/i.test(msg)) {
+        return res.status(409).json({ success: false, error: 'Tag number is already in use.', code: ERROR_CODES.DUPLICATE_CONFLICT })
+      }
+      return res.status(400).json({ success: false, error: msg, code: ERROR_CODES.VALIDATION_ERROR })
+    }
+
+    return res.json({ success: true, data })
+  } catch (err) {
+    console.error('[POST /api/staff/dropoffs/:id/receive]', err)
+    return res.status(500).json({ success: false, error: 'Failed to receive item.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// Staff-only: Record "Not arrived" note while keeping item awaiting drop-off
+app.post('/api/staff/dropoffs/:id/not-arrived', authenticate, requireRole(['CUSTODIAN', 'ADMIN']), async (req, res) => {
+  try {
+    const idCheck = validateUuid(req.params.id, 'itemId')
+    if (!idCheck.valid) {
+      return res.status(400).json({ success: false, error: idCheck.error, code: ERROR_CODES.VALIDATION_ERROR })
+    }
+    const note = String(req.body?.note || 'Not arrived at office yet').trim().slice(0, 500)
+
+    const { data: item, error: updateErr } = await supabaseAdmin
+      .from('items')
+      .update({ last_dropoff_note: note, updated_at: new Date().toISOString() })
+      .eq('id', idCheck.value)
+      .eq('type', 'found')
+      .eq('status', 'reported')
+      .select('id, dropoff_ref, last_dropoff_note')
+      .maybeSingle()
+
+    if (updateErr) {
+      return res.status(500).json({ success: false, error: 'Failed to save note.', code: ERROR_CODES.DATABASE_ERROR })
+    }
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Awaiting drop-off item not found.', code: ERROR_CODES.NOT_FOUND })
+    }
+
+    await auditService.recordAuditLog({
+      actorId: req.auth.userId,
+      action: 'DROPOFF_NOT_ARRIVED',
+      entityType: 'item',
+      entityId: item.id,
+      details: { dropoff_ref: item.dropoff_ref, note },
+    })
+
+    return res.json({ success: true, data: item })
+  } catch (err) {
+    console.error('[POST /api/staff/dropoffs/:id/not-arrived]', err)
+    return res.status(500).json({ success: false, error: 'Failed to save note.', code: ERROR_CODES.INTERNAL_ERROR })
+  }
+})
+
+// Staff-only: Receive walk-in found item without reference code (on-behalf + immediate receive)
+app.post('/api/staff/dropoffs/receive-walkin', authenticate, requireRole(['CUSTODIAN', 'ADMIN']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    const shelfLocation = String(b.shelfLocation ?? b.shelf_location ?? '').trim()
+    if (!shelfLocation) {
+      return res.status(400).json({ success: false, error: 'Shelf location is required.', code: ERROR_CODES.VALIDATION_ERROR })
+    }
+    if (b.hasPhysicalItem !== true && b.has_physical_item !== true) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please confirm "I have the physical item" before receiving.',
+        code: ERROR_CODES.VALIDATION_ERROR,
+      })
+    }
+
+    const { data: created, error: createErr } = await supabaseAdmin.rpc('create_item_on_behalf', {
+      p_staff_id: req.auth.userId,
+      p_student_id: b.studentId ?? b.student_id ?? '',
+      p_full_name: b.fullName ?? b.full_name ?? null,
+      p_type: 'found',
+      p_category: b.category ?? 'Other',
+      p_title: b.title ?? '',
+      p_description: b.description ?? '',
+      p_color: b.color ?? b.colour ?? '',
+      p_brand: b.brand ?? '',
+      p_date_lost_or_found: b.dateLostOrFound ?? b.date_lost_or_found ?? b.incident_date ?? new Date().toISOString().slice(0, 10),
+      p_location: b.location ?? '',
+      p_hidden_details: b.hiddenDetails ?? b.hidden_details ?? b.private_details ?? '',
+      p_photo_url: b.photoUrl ?? b.photo_url ?? null,
+      p_reward_amount_inr: null,
+      p_reward_note: null,
+    })
+
+    if (createErr || !created?.item?.id) {
+      const msg = createErr?.message || 'Failed to create walk-in item.'
+      return res.status(400).json({ success: false, error: msg, code: ERROR_CODES.VALIDATION_ERROR })
+    }
+
+    const { data: received, error: recErr } = await supabaseAdmin.rpc('receive_item_at_office', {
+      p_item_id: created.item.id,
+      p_staff_id: req.auth.userId,
+      p_shelf_location: shelfLocation,
+      p_tag_number: b.tagNumber ?? b.tag_number ?? null,
+      p_condition_notes: b.conditionNotes ?? b.condition_notes ?? null,
+      p_photo_url: b.photoUrl ?? b.photo_url ?? null,
+    })
+
+    if (recErr) {
+      return res.status(400).json({ success: false, error: recErr.message || 'Failed to receive walk-in item.', code: ERROR_CODES.VALIDATION_ERROR })
+    }
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        ...received,
+        proxy_linked: created.proxy_linked,
+      },
+    })
+  } catch (err) {
+    console.error('[POST /api/staff/dropoffs/receive-walkin]', err)
+    return res.status(500).json({ success: false, error: 'Failed to receive walk-in item.', code: ERROR_CODES.INTERNAL_ERROR })
   }
 })
 

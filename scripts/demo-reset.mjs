@@ -121,8 +121,26 @@ async function main() {
     }
   }
 
+  // Restore the 3 awaiting-drop-off demo items (DR-DEMO01..03) back to awaiting state
+  await supabaseAdmin
+    .from('items')
+    .update({
+      status: 'reported',
+      received_at: null,
+      received_by: null,
+      receipt_id: null,
+      custodian_id: null,
+      shelf_location: null,
+      tag_number: null,
+      is_dropoff_expired: false,
+      active_claim_id: null,
+      pre_claim_status: null,
+      dropoff_deadline: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+    })
+    .in('dropoff_ref', ['DR-DEMO01', 'DR-DEMO02', 'DR-DEMO03'])
+
   console.log(
-    `[demo:reset] Reset ${demoLost?.length || 0} lost + ${demoFound?.length || 0} found demo items, restored 3 pending claims; audit_logs and returned items untouched.`
+    `[demo:reset] Reset ${demoLost?.length || 0} lost + ${demoFound?.length || 0} found demo items, restored 3 pending claims & 3 awaiting drop-offs; audit_logs and returned items untouched.`
   )
 }
 

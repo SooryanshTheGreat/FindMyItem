@@ -147,7 +147,7 @@ export default function LeaderboardPage() {
             Top Campus Finders
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Points are awarded only when a found item is verified and returned at the Collection Office.
+            Earn +200 Karma per completed return: 100 for delivering to the desk, 100 when the owner collected.
           </p>
         </div>
 

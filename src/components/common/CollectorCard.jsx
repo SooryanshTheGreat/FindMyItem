@@ -148,6 +148,9 @@ export function CollectorCard({
           <div className={`rounded-2xl border p-3.5 ${activeDesign.panel}`}>
             <p className={`text-[11px] uppercase tracking-wider ${activeDesign.muted}`}>Karma</p>
             <p className="font-display text-3xl font-semibold text-white mt-0.5">{points}</p>
+            <p className={`text-[10px] mt-1 ${activeDesign.muted}`}>
+              100 for delivering to the desk, 100 when the owner collected
+            </p>
           </div>
           <div className={`rounded-2xl border p-3.5 ${activeDesign.panel}`}>
             <p className={`text-[11px] uppercase tracking-wider ${activeDesign.muted}`}>Returns</p>

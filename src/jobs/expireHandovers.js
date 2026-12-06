@@ -29,9 +29,19 @@ export async function runExpireStaleHandovers(systemActorId = null) {
       return errorResponse(error, 'Failed to expire stale handovers.', ERROR_CODES.DATABASE_ERROR)
     }
 
+    const { data: dropoffData, error: dropoffErr } = await supabaseAdmin.rpc(
+      'mark_expired_and_send_dropoff_reminders'
+    )
+    if (dropoffErr && dropoffErr.code !== 'PGRST202' && !/Unknown RPC/i.test(dropoffErr.message || '')) {
+      return errorResponse(dropoffErr, 'Failed to process drop-off expirations/reminders.', ERROR_CODES.DATABASE_ERROR)
+    }
+
     return successResponse(
-      data || { expired_count: 0, handover_ids: [], claim_ids: [], item_ids: [] },
-      'Stale handover expiration job completed.'
+      {
+        ...(data || { expired_count: 0, handover_ids: [], claim_ids: [], item_ids: [] }),
+        dropoff: dropoffData || { expired_count: 0, reminder_count: 0 },
+      },
+      'Stale handover and drop-off expiration job completed.'
     )
   } catch (err) {
     return errorResponse(err, 'Unexpected error running expireHandovers job.')

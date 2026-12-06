@@ -385,7 +385,9 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
               const photo = item.photo_url || item.image_url
               const createdAt = item[ITEM_COLUMNS.CREATED_AT] || item[ITEM_COLUMNS.DATE_REPORTED]
               const isFound = String(item.type || '').toLowerCase() === ITEM_TYPES.FOUND
-              const isClaimable = isFound && ['reported', 'in_stock', 'in_custody'].includes(String(item.status || '').toLowerCase())
+              const normalizedStatus = String(item.status || '').toLowerCase()
+              const isAwaitingDropoff = isFound && normalizedStatus === 'reported'
+              const isClaimable = isFound && ['in_stock', 'in_custody'].includes(normalizedStatus)
               return (
                 <article
                   key={item.id}
@@ -414,7 +416,7 @@ export function BrowseItemsPanel({ pageSize = 12, onSelectItem }) {
                       {item.type}
                     </div>
                     <div className="absolute top-3 right-3">
-                      <StatusBadge status={(item.status || 'reported').toLowerCase()} />
+                      <StatusBadge status={isAwaitingDropoff ? 'awaiting_dropoff' : normalizedStatus || 'reported'} />
                     </div>
                     {photo && String(item.type || '').toLowerCase() === ITEM_TYPES.FOUND && (
                       <div className="absolute bottom-2 inset-x-2 rounded-lg bg-[#132A2E]/80 px-2.5 py-1 text-center text-[11px] font-medium text-[#FAF8F5]">

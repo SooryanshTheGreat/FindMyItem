@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Bell } from 'lucide-react'
 import { Card } from '../components/common/Card'
 import { EmptyState } from '../components/common/EmptyState'
@@ -51,6 +52,14 @@ export default function NotificationsPage() {
               <div key={n.id} className="py-3 space-y-1">
                 <p className="text-sm font-semibold text-slate-900 dark:text-white">{n.title}</p>
                 <p className="text-sm text-slate-600 dark:text-slate-300">{n.message}</p>
+                {n.type === 'linked_item_received' && n.item_id && (
+                  <Link
+                    to={`/claim/${n.item_id}`}
+                    className="inline-block text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+                  >
+                    Claim this item →
+                  </Link>
+                )}
                 <p className="text-xs text-slate-400">{new Date(n.created_at).toLocaleString()}</p>
               </div>
             ))}

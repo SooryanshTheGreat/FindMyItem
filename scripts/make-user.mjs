@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { normalizeIndianMobile } from '../src/utils/phone.js'
 
 if (process.env.NODE_ENV === 'production') {
   console.error('[make:user] REFUSED: Cannot run in NODE_ENV=production.')
@@ -42,6 +43,8 @@ const fullName = String(args.name || '').trim()
 const studentId = String(args.id || '').trim()
 const role = String(args.role || 'MEMBER').trim().toUpperCase()
 const password = args.password || process.env.DEMO_PASSWORD || ''
+const rawPhone = String(args.phone || '').trim()
+const normalizedPhone = rawPhone ? normalizeIndianMobile(rawPhone) : null
 
 if (!email || !email.includes('@')) {
   console.error('[make:user] ERROR: --email is required.')
@@ -57,6 +60,10 @@ if (!['MEMBER', 'CUSTODIAN', 'ADMIN'].includes(role)) {
 }
 if (!password || password.length < 12) {
   console.error('[make:user] ERROR: --password (or DEMO_PASSWORD) must be at least 12 characters.')
+  process.exit(1)
+}
+if (rawPhone && !normalizedPhone) {
+  console.error('[make:user] ERROR: --phone must be a valid Indian mobile number (10 digits starting 6-9, optional +91).')
   process.exit(1)
 }
 
@@ -114,6 +121,13 @@ async function main() {
   )
   if (profErr) throw new Error(`profiles upsert failed: ${profErr.message}`)
 
+  if (normalizedPhone) {
+    const { error: contactErr } = await supabaseAdmin
+      .from('profile_contacts')
+      .upsert({ user_id: userId, phone: normalizedPhone }, { onConflict: 'user_id' })
+    if (contactErr) throw new Error(`profile_contacts upsert failed: ${contactErr.message}`)
+  }
+
   console.log(
     JSON.stringify({
       ok: true,
@@ -123,6 +137,7 @@ async function main() {
       fullName,
       studentId: studentId || null,
       role,
+      hasPhone: Boolean(normalizedPhone),
     })
   )
 }

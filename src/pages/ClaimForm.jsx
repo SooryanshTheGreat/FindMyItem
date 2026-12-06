@@ -6,12 +6,15 @@ import { Input } from '../components/common/Input'
 import { Button } from '../components/common/Button'
 import { SkeletonBlock, SuccessCheckmark } from '../components/common/MotionPrimitives'
 import { SceneBackground } from '../components/common/SceneBackground'
+import { PhoneRequiredGate } from '../components/common/PhoneRequiredGate'
+import { useAuth } from '../contexts/AuthContext'
 import { api } from '../lib/api'
 import { EvidenceUpload } from '../components/claims/EvidenceUpload'
 
 const STEPS = ['Answer questions', 'Review', 'Submitted']
 
 export default function ClaimForm() {
+  const { user } = useAuth()
   const { itemId } = useParams()
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
@@ -115,6 +118,7 @@ export default function ClaimForm() {
   return (
     <div className="relative min-h-[calc(100vh-4rem)]">
       <SceneBackground scene="quad" intensity="faint" />
+      <PhoneRequiredGate userId={user?.id}>
       <div className="relative z-10 max-w-2xl mx-auto p-6 space-y-5">
         <ol className="grid grid-cols-3 gap-2 text-xs font-semibold" aria-label="Claim steps">
           {STEPS.map((label, idx) => (
@@ -243,6 +247,7 @@ export default function ClaimForm() {
           )}
         </Card>
       </div>
+      </PhoneRequiredGate>
     </div>
   )
 }

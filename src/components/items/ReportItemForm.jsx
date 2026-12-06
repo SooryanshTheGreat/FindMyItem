@@ -16,6 +16,8 @@ import { Input } from '../common/Input'
 import { Card } from '../common/Card'
 import { CategoryIcon } from '../common/CategoryIcon'
 import { SceneBackground } from '../common/SceneBackground'
+import { PhoneRequiredGate } from '../common/PhoneRequiredGate'
+import { DropoffGuidanceCard } from './DropoffGuidanceCard'
 
 const ITEM_CATEGORIES = [
   'Electronics',
@@ -312,6 +314,8 @@ export function ReportItemForm({
         id: createdItem.id,
         title: createdItem.title,
         mode: normalizedMode,
+        dropoff_ref: createdItem.dropoff_ref,
+        dropoff_deadline: createdItem.dropoff_deadline,
       })
       onCreated?.(createdItem)
 
@@ -356,26 +360,27 @@ export function ReportItemForm({
   return (
     <div className="relative">
       <SceneBackground scene="bench" intensity="faint" />
+      <PhoneRequiredGate userId={user?.id}>
       <Card
         className="relative z-10"
         title={`Report ${normalizedMode === ITEM_TYPES.FOUND ? 'Found' : 'Lost'} Item`}
       >
       {submittedReport && (
-        <div className="mb-5 flex items-start gap-3 rounded-xl border border-primary-300 dark:border-primary-700 bg-primary-50 dark:bg-primary-950/50 p-4 text-xs text-[#132A2E] dark:text-[#F3EFEA] animate-fade-up">
-          <Building2 className="h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" />
-          <div className="space-y-1">
-            <p className="font-semibold text-sm">
-              {submittedReport.mode === ITEM_TYPES.FOUND
-                ? 'Next step: Drop off at the Campus Collection Office'
-                : 'Privacy protected via the Campus Collection Office'}
-            </p>
-            <p className="leading-relaxed text-[#516266] dark:text-[#9BA4AC]">
-              {submittedReport.mode === ITEM_TYPES.FOUND
-                ? `Please take "${submittedReport.title}" to the Campus Collection Office (Lost & Found Desk). Handing it in at the desk keeps both your privacy and the owner's privacy secure — never share personal contact info directly.`
-                : `Your report for "${submittedReport.title}" is saved. Once matched or found, please visit the Campus Collection Office (Lost & Found Desk) for a verified OTP handover — both parties' personal details stay private.`}
-            </p>
+        submittedReport.mode === ITEM_TYPES.FOUND ? (
+          <div className="mb-6 animate-fade-up">
+            <DropoffGuidanceCard item={submittedReport} />
           </div>
-        </div>
+        ) : (
+          <div className="mb-5 flex items-start gap-3 rounded-xl border border-primary-300 dark:border-primary-700 bg-primary-50 dark:bg-primary-950/50 p-4 text-xs text-[#132A2E] dark:text-[#F3EFEA] animate-fade-up">
+            <Building2 className="h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold text-sm">Privacy protected via the Campus Collection Office</p>
+              <p className="leading-relaxed text-[#516266] dark:text-[#9BA4AC]">
+                {`Your report for "${submittedReport.title}" is saved. Once matched or found, please visit the Campus Collection Office (Lost & Found Desk) for a verified OTP handover — both parties' personal details stay private.`}
+              </p>
+            </div>
+          </div>
+        )
       )}
 
       {normalizedMode === ITEM_TYPES.FOUND && (
@@ -761,6 +766,7 @@ export function ReportItemForm({
         </button>
       </form>
     </Card>
+    </PhoneRequiredGate>
     </div>
   )
 }

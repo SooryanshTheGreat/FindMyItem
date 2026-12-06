@@ -4,6 +4,7 @@ import { Card } from '../components/common/Card'
 import { StatusBadge } from '../components/common/StatusBadge'
 import { Table } from '../components/common/Table'
 import { api } from '../lib/api'
+import { formatDate } from '../utils'
 
 export default function MyReportsPage() {
   const [items, setItems] = useState([])
@@ -12,7 +13,7 @@ export default function MyReportsPage() {
 
   useEffect(() => {
     let active = true
-    api.get('/items?mine=1').then((res) => {
+    api.get('/my-reports').then((res) => {
       if (!active) return
       if (res.success) {
         setItems(res.data || [])
@@ -26,15 +27,60 @@ export default function MyReportsPage() {
     }
   }, [])
 
-  const headers = ['Title', 'Type', 'Category', 'Location', 'Status', 'Action']
-  const rows = items.map((item) => ({
-    Title: item.title,
-    Type: <span className="uppercase text-xs font-semibold">{item.type}</span>,
-    Category: item.category || '-',
-    Location: item.location || '-',
-    Status: <StatusBadge status={String(item.status || '').toLowerCase()} />,
-    Action:
-      item.type === 'lost' ? (
+  const headers = ['Title', 'Type', 'Status & Reference', 'Karma Earned', 'Action']
+  const rows = items.map((item) => {
+    const st = String(item.status || 'reported').toLowerCase()
+    const isFound = String(item.type || '').toLowerCase() === 'found'
+    const isAwaiting = isFound && st === 'reported'
+    const karmaTotal = Number(item.karma?.total || 0)
+
+    return {
+      Title: (
+        <div>
+          <p className="font-medium text-slate-900 dark:text-white">{item.title}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {item.category || '-'} · {item.location || '-'}
+          </p>
+        </div>
+      ),
+      Type: <span className="uppercase text-xs font-semibold">{item.type}</span>,
+      'Status & Reference': (
+        <div className="space-y-1">
+          <StatusBadge status={isAwaiting ? 'awaiting_dropoff' : st} />
+          {isAwaiting && item.dropoff_ref && (
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Ref: <span className="font-mono font-semibold">{item.dropoff_ref}</span>
+              {item.dropoff_deadline ? ` · Deliver by ${formatDate(item.dropoff_deadline)}` : ''}
+            </p>
+          )}
+          {item.receipt_id && (
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Receipt:{' '}
+              <Link
+                to={`/receipt/${item.receipt_id}`}
+                className="font-mono font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+              >
+                {item.receipt_id}
+              </Link>
+            </p>
+          )}
+        </div>
+      ),
+      'Karma Earned': isFound ? (
+        <div className="text-xs">
+          <p className="font-semibold text-slate-900 dark:text-white">+{karmaTotal} pts</p>
+          {karmaTotal > 0 && (
+            <p className="text-slate-500 dark:text-slate-400">
+              {item.karma?.officeReceipt ? `${item.karma.officeReceipt} for delivering to the desk` : ''}
+              {item.karma?.officeReceipt && item.karma?.handoverVerified ? ', ' : ''}
+              {item.karma?.handoverVerified ? `${item.karma.handoverVerified} when the owner collected` : ''}
+            </p>
+          )}
+        </div>
+      ) : (
+        <span className="text-xs text-slate-400">-</span>
+      ),
+      Action: (
         <div className="flex flex-wrap items-center gap-3">
           <Link
             to={`/item/${item.id}`}
@@ -42,25 +88,29 @@ export default function MyReportsPage() {
           >
             View Details
           </Link>
-          <Link
-            to={`/matches?lostItemId=${item.id}`}
-            className="text-primary-600 dark:text-primary-400 hover:underline text-xs font-semibold"
-          >
-            Find Matches →
-          </Link>
+          {item.type === 'lost' && (
+            <Link
+              to={`/matches?lostItemId=${item.id}`}
+              className="text-primary-600 dark:text-primary-400 hover:underline text-xs font-semibold"
+            >
+              Find Matches →
+            </Link>
+          )}
+          {item.receipt_id && (
+            <Link
+              to={`/receipt/${item.receipt_id}`}
+              className="text-primary-600 dark:text-primary-400 hover:underline text-xs font-semibold"
+            >
+              Receipt →
+            </Link>
+          )}
         </div>
-      ) : (
-        <Link
-          to={`/item/${item.id}`}
-          className="text-primary-600 dark:text-primary-400 hover:underline text-xs font-semibold"
-        >
-          View Details
-        </Link>
       ),
-  }))
+    }
+  })
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-4">
+    <div className="max-w-6xl mx-auto p-6 space-y-4">
       <div className="flex flex-wrap justify-between items-center gap-3">
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">My Reports</h1>
         <div className="flex gap-2">

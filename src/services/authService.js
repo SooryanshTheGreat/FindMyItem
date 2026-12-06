@@ -1,4 +1,5 @@
 import { supabase, supabaseConfigured } from '../lib/supabase.js'
+import { normalizeIndianMobile } from '../utils/phone.js'
 
 /**
  * authService — all Supabase authentication + profile access for FindMyItem.
@@ -52,8 +53,9 @@ function getAuthRedirectUrl() {
   return undefined
 }
 
-export async function signUp({ email, password, fullName = '', studentId = '', captchaToken = '' }) {
+export async function signUp({ email, password, fullName = '', studentId = '', phone = '', captchaToken = '' }) {
   const emailRedirectTo = getAuthRedirectUrl()
+  const normalizedPhone = normalizeIndianMobile(phone)
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
@@ -63,6 +65,9 @@ export async function signUp({ email, password, fullName = '', studentId = '', c
       data: {
         full_name: fullName,
         student_id: String(studentId || '').trim(),
+        ...(normalizedPhone || String(phone || '').trim()
+          ? { phone: normalizedPhone || String(phone || '').trim() }
+          : {}),
       },
     },
   })

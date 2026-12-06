@@ -9,6 +9,7 @@ import { TurnstileWidget, isCaptchaEnabled } from '../components/common/Turnstil
 import { ART_SCENES } from '../assets/art/manifest.js'
 import { useAuth } from '../contexts/AuthContext'
 import { normalizeRole } from '../utils/dbContract.js'
+import { normalizeIndianMobile, PHONE_HELPER_TEXT } from '../utils/phone.js'
 
 function getDashboardRouteForRole(roleValue) {
   const normalized = normalizeRole(roleValue)
@@ -43,6 +44,8 @@ export default function LoginPage({ initialMode = 'signin' }) {
   const [mode, setMode] = useState(initialMode)
   const [fullName, setFullName] = useState('')
   const [studentId, setStudentId] = useState('')
+  const [phone, setPhone] = useState('')
+  const [phoneError, setPhoneError] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [awaitingConfirm, setAwaitingConfirm] = useState(false)
@@ -77,12 +80,19 @@ export default function LoginPage({ initialMode = 'signin' }) {
       } else if (isSignUp) {
         const trimmedEmail = email.trim().toLowerCase()
         const trimmedSid = studentId.trim()
+        const normalizedPhone = normalizeIndianMobile(phone)
         if (!trimmedEmail || !trimmedEmail.includes('@')) {
           throw new Error('Enter a valid email address.')
         }
         if (!trimmedSid) {
           throw new Error('Student or Staff Registration ID is required.')
         }
+        if (!normalizedPhone) {
+          const msg = 'Enter a valid Indian mobile number (10 digits starting 6-9, optional +91).'
+          setPhoneError(msg)
+          throw new Error(msg)
+        }
+        setPhoneError('')
         if (password.length < 6) {
           throw new Error('Password must be at least 6 characters.')
         }
@@ -97,6 +107,7 @@ export default function LoginPage({ initialMode = 'signin' }) {
           password,
           fullName: fullName.trim(),
           studentId: trimmedSid,
+          phone: normalizedPhone,
           ...(isCaptchaEnabled ? { captchaToken } : {}),
         })
         if (result?.session) {
@@ -264,6 +275,28 @@ export default function LoginPage({ initialMode = 'signin' }) {
               placeholder="e.g. 12204567 or STF-204"
               required={isSignUp}
             />
+          )}
+          {isSignUp && (
+            <div className="space-y-1">
+              <Input
+                label="Phone Number *"
+                type="tel"
+                value={phone}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setPhone(val)
+                  if (val.trim() && !normalizeIndianMobile(val)) {
+                    setPhoneError('Enter 10 digits starting 6-9 (optional +91).')
+                  } else {
+                    setPhoneError('')
+                  }
+                }}
+                placeholder="+91 9876543210"
+                error={phoneError}
+                required
+              />
+              <p className="text-xs text-[var(--text-muted)]">{PHONE_HELPER_TEXT}</p>
+            </div>
           )}
           <Input
             label="Email"

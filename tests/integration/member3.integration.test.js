@@ -105,6 +105,16 @@ describeDb('Member 3 Real PostgreSQL Integration, Concurrency & Privilege Tests'
     )
 
     await pool.query(
+      `INSERT INTO public.profile_contacts (user_id, phone)
+       VALUES ($1, '+919000000701'),
+              ($2, '+919000000702'),
+              ($3, '+919000000703'),
+              ($4, '+919000000704')
+       ON CONFLICT (user_id) DO NOTHING`,
+      [ids.member1, ids.member2, ids.custodian, ids.admin]
+    )
+
+    await pool.query(
       `INSERT INTO public.profiles (id, full_name, email, role)
        VALUES ($1, 'M1', $5, 'member'),
               ($2, 'M2', $6, 'member'),
@@ -121,6 +131,16 @@ describeDb('Member 3 Real PostgreSQL Integration, Concurrency & Privilege Tests'
         `cust_${runTag}@test.local`,
         `adm_${runTag}@test.local`,
       ]
+    )
+
+    await pool.query(
+      `INSERT INTO public.profile_contacts (user_id, phone)
+       VALUES ($1, '+919000000701'),
+              ($2, '+919000000702'),
+              ($3, '+919000000703'),
+              ($4, '+919000000704')
+       ON CONFLICT (user_id) DO NOTHING`,
+      [ids.member1, ids.member2, ids.custodian, ids.admin]
     )
 
     await pool.query(

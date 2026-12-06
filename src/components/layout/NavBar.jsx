@@ -195,6 +195,9 @@ export default function Navbar() {
 
             {user && (
               <>
+                <Link to="/my-reports" className={linkClass('/my-reports')}>
+                  My Reports
+                </Link>
                 <Link to="/my-claims" className={linkClass('/my-claims')}>
                   My Claims
                 </Link>
@@ -205,12 +208,17 @@ export default function Navbar() {
             )}
 
             {(isAdmin || isCustodian) && (
-              <Link
-                to={isAdmin ? '/admin' : '/custodian/handover'}
-                className={linkClass(isAdmin ? '/admin' : '/custodian')}
-              >
-                {isAdmin ? 'Admin' : 'Handover'}
-              </Link>
+              <>
+                <Link to="/custodian/dropoffs" className={linkClass('/custodian/dropoffs')}>
+                  Drop-offs
+                </Link>
+                <Link
+                  to={isAdmin ? '/admin' : '/custodian/handover'}
+                  className={linkClass(isAdmin ? '/admin' : '/custodian')}
+                >
+                  {isAdmin ? 'Admin' : 'Handover'}
+                </Link>
+              </>
             )}
           </nav>
 
@@ -409,6 +417,9 @@ export default function Navbar() {
 
             {user && (
               <>
+                <Link to="/my-reports" onClick={() => setMobileOpen(false)} className={`${linkClass('/my-reports')} min-h-[44px] inline-flex items-center`}>
+                  My Reports
+                </Link>
                 <Link to="/my-claims" onClick={() => setMobileOpen(false)} className={`${linkClass('/my-claims')} min-h-[44px] inline-flex items-center`}>
                   My Claims
                 </Link>
@@ -418,13 +429,18 @@ export default function Navbar() {
               </>
             )}
             {(isAdmin || isCustodian) && (
-              <Link
-                to={isAdmin ? '/admin' : '/custodian/handover'}
-                onClick={() => setMobileOpen(false)}
-                className={`${linkClass(isAdmin ? '/admin' : '/custodian')} min-h-[44px] inline-flex items-center`}
-              >
-                Admin
-              </Link>
+              <>
+                <Link to="/custodian/dropoffs" onClick={() => setMobileOpen(false)} className={`${linkClass('/custodian/dropoffs')} min-h-[44px] inline-flex items-center`}>
+                  Drop-offs
+                </Link>
+                <Link
+                  to={isAdmin ? '/admin' : '/custodian/handover'}
+                  onClick={() => setMobileOpen(false)}
+                  className={`${linkClass(isAdmin ? '/admin' : '/custodian')} min-h-[44px] inline-flex items-center`}
+                >
+                  {isAdmin ? 'Admin' : 'Handover'}
+                </Link>
+              </>
             )}
           </div>
           {!user && (

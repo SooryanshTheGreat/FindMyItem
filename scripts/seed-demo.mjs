@@ -25,9 +25,9 @@ const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 })
 
 const STAFF_ACCOUNTS = [
-  { email: 'demo.admin@demo.local', fullName: 'Meera Kulkarni', role: 'admin', studentId: 'ADM-2026-001', optIn: false },
-  { email: 'demo.custodian@demo.local', fullName: 'Arjun Malhotra', role: 'custodian', studentId: 'STF-2026-001', optIn: false },
-  { email: 'demo.custodian2@demo.local', fullName: 'Farhan Sheikh', role: 'custodian', studentId: 'STF-2026-002', optIn: false },
+  { email: 'demo.admin@demo.local', fullName: 'Meera Kulkarni', role: 'admin', studentId: 'ADM-2026-001', phone: '+919000000001', optIn: false },
+  { email: 'demo.custodian@demo.local', fullName: 'Arjun Malhotra', role: 'custodian', studentId: 'STF-2026-001', phone: '+919000000002', optIn: false },
+  { email: 'demo.custodian2@demo.local', fullName: 'Farhan Sheikh', role: 'custodian', studentId: 'STF-2026-002', phone: '+919000000003', optIn: false },
 ]
 
 const STUDENT_ACCOUNTS = [
@@ -45,7 +45,7 @@ const STUDENT_ACCOUNTS = [
   { email: 'student12@demo.local', fullName: 'Sahil Verma', studentId: 'STU-2026-012', dept: 'ECE', year: 1 },
   { email: 'student13@demo.local', fullName: 'Tanvi Deshmukh', studentId: 'STU-2026-013', dept: 'DS', year: 2 },
   { email: 'student14@demo.local', fullName: 'Harsh Vardhan', studentId: 'STU-2026-014', dept: 'ME', year: 3 },
-].map((s) => ({ ...s, role: 'member', optIn: true }))
+].map((s, idx) => ({ ...s, role: 'member', optIn: true, phone: `+9190000000${String(idx + 11).padStart(2, '0')}` }))
 
 const COLOR_HEX = {
   black: '#232830',
@@ -201,6 +201,12 @@ async function ensureUser(account, existingUsersMap) {
     { onConflict: 'id' }
   )
   if (profErr) throw new Error(`Failed upserting profile ${account.email}: ${profErr.message}`)
+  if (account.phone) {
+    const { error: contactErr } = await supabaseAdmin
+      .from('profile_contacts')
+      .upsert({ user_id: userId, phone: account.phone }, { onConflict: 'user_id' })
+    if (contactErr) throw new Error(`Failed upserting contact ${account.email}: ${contactErr.message}`)
+  }
   return { ...account, id: userId }
 }
 
@@ -855,6 +861,144 @@ async function main() {
     )
   }
 
+  // 3 awaiting-drop-off FOUND items from different students + 2 already-received items with receipt IDs
+  const awaitingSpecs = [
+    {
+      dropoff_ref: 'DR-DEMO01',
+      title: 'Matte black Sony WH-1000XM4 headphones',
+      category: 'Electronics',
+      color: 'Black',
+      brand: 'Sony',
+      location: 'Reading Room 2',
+      description: 'Found on a desk near the window in Reading Room 2.',
+      hidden_details: 'Tiny silver scratch on the left earcup.',
+      created_by: students[7].id,
+      reporter_student_id: students[7].student_id,
+      dropoff_deadline: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+    },
+    {
+      dropoff_ref: 'DR-DEMO02',
+      title: 'Teal Hydro Flask 32oz bottle',
+      category: 'Bottles',
+      color: 'Teal',
+      brand: 'Hydro Flask',
+      location: 'Basketball Court',
+      description: 'Left beside the bleachers after evening practice.',
+      hidden_details: 'Mountain sticker near the bottom rim.',
+      created_by: students[8].id,
+      reporter_student_id: students[8].student_id,
+      dropoff_deadline: new Date(Date.now() + 18 * 60 * 60 * 1000).toISOString(),
+    },
+    {
+      dropoff_ref: 'DR-DEMO03',
+      title: 'Brown leather Fossil bifold wallet',
+      category: 'Wallets',
+      color: 'Brown',
+      brand: 'Fossil',
+      location: 'Main Canteen',
+      description: 'Found on a corner table in Main Canteen.',
+      hidden_details: 'Contains a campus gym pass.',
+      created_by: students[9].id,
+      reporter_student_id: students[9].student_id,
+      dropoff_deadline: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+    },
+  ]
+
+  const awaitingItems = []
+  for (const spec of awaitingSpecs) {
+    const { data: existing } = await supabaseAdmin
+      .from('items')
+      .select('id, title, dropoff_ref')
+      .eq('dropoff_ref', spec.dropoff_ref)
+      .maybeSingle()
+    if (existing) {
+      awaitingItems.push(existing)
+    } else {
+      const { data: inserted, error: insErr } = await supabaseAdmin
+        .from('items')
+        .insert({
+          type: 'found',
+          status: 'reported',
+          date_lost_or_found: new Date().toISOString().slice(0, 10),
+          ...spec,
+        })
+        .select('id, title, dropoff_ref')
+        .single()
+      if (insErr) throw new Error(`Failed inserting awaiting item ${spec.dropoff_ref}: ${insErr.message}`)
+      awaitingItems.push(inserted)
+    }
+  }
+
+  const receivedSpecs = [
+    {
+      tag_number: 'DEMO-REC-001',
+      shelf_location: 'Rack D - Shelf 1',
+      title: 'Silver Apple Watch SE 40mm',
+      category: 'Accessories',
+      color: 'Silver',
+      brand: 'Apple',
+      location: 'Sports Complex Locker',
+      description: 'Found near bench 4 in the locker room.',
+      hidden_details: 'Starlight sport band with small scuff on clasp.',
+      created_by: students[10].id,
+      reporter_student_id: students[10].student_id,
+    },
+    {
+      tag_number: 'DEMO-REC-002',
+      shelf_location: 'Rack D - Shelf 2',
+      title: 'Blue Logitech MX Master 3S mouse',
+      category: 'Electronics',
+      color: 'Blue',
+      brand: 'Logitech',
+      location: 'CS Lab 104',
+      description: 'Left plugged into workstation 12.',
+      hidden_details: 'Asset sticker peeled off the underside.',
+      created_by: students[11].id,
+      reporter_student_id: students[11].student_id,
+    },
+  ]
+
+  const receivedItems = []
+  for (const spec of receivedSpecs) {
+    let { data: item } = await supabaseAdmin
+      .from('items')
+      .select('id, title, receipt_id, status')
+      .eq('tag_number', spec.tag_number)
+      .maybeSingle()
+    if (!item) {
+      const { data: inserted, error: insErr } = await supabaseAdmin
+        .from('items')
+        .insert({
+          type: 'found',
+          status: 'reported',
+          title: spec.title,
+          category: spec.category,
+          color: spec.color,
+          brand: spec.brand,
+          location: spec.location,
+          description: spec.description,
+          hidden_details: spec.hidden_details,
+          date_lost_or_found: new Date().toISOString().slice(0, 10),
+          created_by: spec.created_by,
+          reporter_student_id: spec.reporter_student_id,
+        })
+        .select('id, title, receipt_id, status')
+        .single()
+      if (insErr) throw new Error(`Failed inserting received item ${spec.tag_number}: ${insErr.message}`)
+      const { data: recRes, error: recErr } = await supabaseAdmin.rpc('receive_item_at_office', {
+        p_item_id: inserted.id,
+        p_staff_id: custodian1Id,
+        p_shelf_location: spec.shelf_location,
+        p_tag_number: spec.tag_number,
+        p_condition_notes: 'Seeded office receipt item',
+        p_photo_url: null,
+      })
+      if (recErr) throw new Error(`Failed receiving ${spec.tag_number}: ${recErr.message}`)
+      item = { ...inserted, receipt_id: recRes?.receipt_id }
+    }
+    receivedItems.push(item)
+  }
+
   const { data: leaderboard, error: lbErr } = await supabaseAdmin.rpc('get_finder_leaderboard', { p_period: 'all' })
   if (lbErr) throw new Error(`Leaderboard query failed: ${lbErr.message}`)
 
@@ -862,6 +1006,8 @@ async function main() {
   console.log(`Staff (3): ${STAFF_ACCOUNTS.map((s) => `${s.email} (${s.role})`).join(', ')}`)
   console.log(`Students (14): student1@demo.local .. student14@demo.local`)
   console.log(`FOUND in custody (12, incl. DEMO-PROXY-001): ${foundItems.map((i) => i.title).join(', ')}`)
+  console.log(`AWAITING drop-off (3): ${awaitingItems.map((i) => `${i.dropoff_ref} (${i.title})`).join(', ')}`)
+  console.log(`RECEIVED with receipt (2): ${receivedItems.map((i) => `${i.receipt_id || 'pending'} (${i.title})`).join(', ')}`)
   console.log(`LOST items (8): ${lostItems.map((i) => i.title).join(', ')}`)
   console.log(`RETURNED items (10): ${returnedItems.map((i) => i.title).join(', ')}`)
   console.log('Leaderboard:', JSON.stringify(leaderboard))

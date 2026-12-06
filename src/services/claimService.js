@@ -406,6 +406,22 @@ export async function submitClaim({
       )
     }
 
+    if (item.status === 'reported') {
+      return errorResponse(
+        'Item is awaiting drop-off at the office and cannot be claimed yet.',
+        'Item is awaiting drop-off at the office and cannot be claimed yet.',
+        ERROR_CODES.INVALID_TRANSITION
+      )
+    }
+
+    if (item.status !== 'in_stock' && item.status !== 'in_custody') {
+      return errorResponse(
+        `Claims are only allowed once the item is received at the office (status: '${item.status}').`,
+        'This item is not yet available at the office for claiming.',
+        ERROR_CODES.INVALID_TRANSITION
+      )
+    }
+
     // 2. Application-level duplicate check (DB partial unique index enforces atomically)
     const { data: existingClaim, error: duplicateError } = await supabaseAdmin
       .from('claims')

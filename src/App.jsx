@@ -29,7 +29,9 @@ import MemberDashboard from './pages/MemberDashboard'
 import MyReportsPage from './pages/MyReportsPage'
 import NotificationsPage from './pages/NotificationsPage'
 import ProfilePage from './pages/ProfilePage'
+import ReceiptPage from './pages/ReceiptPage'
 import ReturnedItemsPage from './pages/ReturnedItemsPage'
+import CustodianDropoffsPage from './pages/CustodianDropoffsPage'
 import { SceneBackground } from './components/common/SceneBackground'
 
 export default function App() {
@@ -347,12 +349,29 @@ function LiveRoutes() {
         }
       />
 
+      <Route
+        path="/receipt/:receiptId"
+        element={
+          <RequireRole allowedRoles={MEMBER_ROLES}>
+            <ReceiptPage />
+          </RequireRole>
+        }
+      />
+
       {/* Custodian */}
       <Route
         path="/custodian"
         element={
           <RequireRole allowedRoles={STAFF_ROLES}>
-            <Navigate to="/custodian/handover" replace />
+            <Navigate to="/custodian/dropoffs" replace />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/custodian/dropoffs"
+        element={
+          <RequireRole allowedRoles={STAFF_ROLES}>
+            <CustodianDropoffsPage />
           </RequireRole>
         }
       />

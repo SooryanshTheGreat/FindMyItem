@@ -50,6 +50,7 @@ const APP_TABLES = [
   'public.staff_lookup_logs',
   'public.items',
   'public.proxy_reporters',
+  'public.profile_contacts',
   'public.profiles',
   'auth.users',
 ]
@@ -134,6 +135,7 @@ async function main() {
       await client.query(`DELETE FROM public.staff_lookup_logs`)
       await client.query(`DELETE FROM public.items`)
       await client.query(`DELETE FROM public.proxy_reporters`)
+      await client.query(`DELETE FROM public.profile_contacts`)
       if (keepIds.length > 0) {
         await client.query(`DELETE FROM public.profiles WHERE id <> ALL($1::uuid[])`, [keepIds])
         await client.query(`DELETE FROM auth.users WHERE id <> ALL($1::uuid[])`, [keepIds])

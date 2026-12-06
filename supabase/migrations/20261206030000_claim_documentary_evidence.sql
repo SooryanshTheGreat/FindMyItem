@@ -25,6 +25,7 @@ on conflict (id) do update set
 -- 3. Storage RLS Policies for 'claim-evidence' bucket
 
 -- Allow authenticated users to upload their own evidence
+drop policy if exists "claimants_can_upload_evidence" on storage.objects;
 create policy "claimants_can_upload_evidence"
   on storage.objects for insert
   with check (
@@ -33,6 +34,7 @@ create policy "claimants_can_upload_evidence"
   );
 
 -- Allow claimants to read their own evidence
+drop policy if exists "claimants_can_read_own_evidence" on storage.objects;
 create policy "claimants_can_read_own_evidence"
   on storage.objects for select
   using (
@@ -44,6 +46,7 @@ create policy "claimants_can_read_own_evidence"
 -- Note: storage.objects does not have a direct link to claims table,
 -- but the folder structure is owner_id/filename.
 -- Staff role check is done via the profiles table.
+drop policy if exists "staff_can_read_all_evidence" on storage.objects;
 create policy "staff_can_read_all_evidence"
   on storage.objects for select
   using (
@@ -55,6 +58,7 @@ create policy "staff_can_read_all_evidence"
   );
 
 -- Allow claimants to delete/replace their own evidence
+drop policy if exists "claimants_can_delete_own_evidence" on storage.objects;
 create policy "claimants_can_delete_own_evidence"
   on storage.objects for delete
   using (

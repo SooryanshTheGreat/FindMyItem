@@ -63,6 +63,11 @@ export const PUBLIC_COLUMNS = [
   ITEM_COLUMNS.REWARD_AMOUNT,
   ITEM_COLUMNS.REWARD_NOTE,
   ITEM_COLUMNS.REWARD_STATUS,
+  'dropoff_ref',
+  'dropoff_deadline',
+  'received_at',
+  'receipt_id',
+  'is_dropoff_expired',
   ITEM_COLUMNS.CREATED_AT,
   ITEM_COLUMNS.UPDATED_AT,
 ].join(', ')
@@ -1073,7 +1078,7 @@ async function queryItemsWithColumns(filters = {}, selectColumns, table = TABLES
         query = query.in(ITEM_COLUMNS.STATUS, effectiveStatuses)
       }
     } else if (filters.activeOnly) {
-      query = query.in(ITEM_COLUMNS.STATUS, ACTIVE_ITEM_STATUSES)
+      query = query.in(ITEM_COLUMNS.STATUS, ACTIVE_ITEM_STATUSES).eq('is_dropoff_expired', false)
     }
 
     if (cleanString(filters.category)) {
@@ -1174,9 +1179,19 @@ async function queryItemsWithColumns(filters = {}, selectColumns, table = TABLES
     let effectiveCount = count
     if (filters.hideStaleLost) {
       const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000
+      const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000
       const cutoff = Date.now() - ninetyDaysMs
+      const dropoffCutoff = Date.now() - fourteenDaysMs
       const filtered = rows.filter((item) => {
-        if (normalizeItemType(item.type) !== ITEM_TYPES.LOST) return true
+        const itemType = normalizeItemType(item.type)
+        const itemStatus = normalizeItemStatus(item.status)
+        if (itemType === ITEM_TYPES.FOUND && itemStatus === ITEM_STATUSES.REPORTED) {
+          if (item.is_dropoff_expired) return false
+          const createdTs = item[ITEM_COLUMNS.CREATED_AT] ? new Date(item[ITEM_COLUMNS.CREATED_AT]).getTime() : NaN
+          if (!Number.isNaN(createdTs) && createdTs < dropoffCutoff) return false
+          return true
+        }
+        if (itemType !== ITEM_TYPES.LOST) return true
         const refDate = item[ITEM_COLUMNS.DATE_REPORTED] || item[ITEM_COLUMNS.CREATED_AT]
         if (!refDate) return true
         const ts = new Date(refDate).getTime()

@@ -73,7 +73,7 @@ describePhoto('Server-Side Found-Item Photo Privacy & Sharp Pipeline (Real Files
       email,
       password,
       email_confirm: true,
-      user_metadata: { full_name: `Photo ${prefix}` },
+      user_metadata: { full_name: `Photo ${prefix}`, phone: '+919000000903' },
     })
     if (error) throw error
     const uid = created.user.id

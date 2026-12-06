@@ -53,7 +53,7 @@ async function createAndSignInUser(role, prefix) {
     email,
     password,
     email_confirm: true,
-    user_metadata: { full_name: `Smoke ${prefix}` },
+    user_metadata: { full_name: `Smoke ${prefix}`, phone: '+919000000901' },
   })
   if (createErr || !created?.user) {
     throw new Error(`Failed creating test ${role}: ${createErr?.message || 'unknown'}`)
@@ -472,6 +472,27 @@ async function main() {
       leakyErrors.length === 0
         ? `checked ${errorMessagesSeen.length} error responses`
         : `leaks=${JSON.stringify(leakyErrors)}`
+    )
+
+    // 21. Phone numbers appear in no general API response (items, matches, claims, audit)
+    const probeEndpoints = [
+      ['/api/items', claimant.token],
+      ['/api/claims/mine', claimant.token],
+      ['/api/admin/claims', admin.token],
+      ['/api/admin/inventory', custodian.token],
+      ['/api/admin/audit', admin.token],
+      ['/api/notifications', claimant.token],
+    ]
+    const phoneLeaks = []
+    for (const [ep, tok] of probeEndpoints) {
+      const r = await apiCall(ep, { token: tok })
+      const raw = JSON.stringify(r.body || {})
+      if (/\+91[6-9]\d{9}/.test(raw)) phoneLeaks.push(ep)
+    }
+    record(
+      'Phone numbers appear in no other API response',
+      phoneLeaks.length === 0,
+      phoneLeaks.length === 0 ? `checked ${probeEndpoints.length} endpoints` : `leaked=${phoneLeaks.join(',')}`
     )
   } finally {
     for (const itemId of createdItemIds) {

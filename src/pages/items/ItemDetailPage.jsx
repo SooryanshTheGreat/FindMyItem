@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Calendar,
@@ -23,6 +23,8 @@ import {
   getItemById,
   getItemPrivateDetails,
   updateItemStatus,
+  uploadItemImage,
+  validateImageFile,
 } from '../../services/itemService.js'
 import { updateRewardStatus } from '../../services/recognitionService.js'
 import { shareOrDownloadCard } from '../../utils/shareCardCanvas.js'
@@ -39,6 +41,8 @@ import { Button } from '../../components/common/Button'
 import { Card } from '../../components/common/Card'
 import { Modal } from '../../components/common/Modal'
 import { StatusBadge } from '../../components/common/StatusBadge'
+import { DropoffGuidanceCard } from '../../components/items/DropoffGuidanceCard'
+import { PhoneRequiredGate } from '../../components/common/PhoneRequiredGate'
 
 /**
  * Resolve role safely because `AuthContext.role` may currently be a Promise.
@@ -81,6 +85,18 @@ export function ItemDetailPage() {
   const [markFoundError, setMarkFoundError] = useState('')
   const [rewardBusy, setRewardBusy] = useState(false)
   const [sharingCard, setSharingCard] = useState(false)
+  const [foundModalOpen, setFoundModalOpen] = useState(false)
+  const [foundForm, setFoundForm] = useState({
+    location: '',
+    incident_date: new Date().toISOString().slice(0, 10),
+    description: '',
+    color: '',
+    confirmedGenuine: false,
+  })
+  const [foundPhotoFile, setFoundPhotoFile] = useState(null)
+  const [foundSubmitting, setFoundSubmitting] = useState(false)
+  const [foundError, setFoundError] = useState('')
+  const [foundResult, setFoundResult] = useState(null)
   const requestIdRef = useRef(0)
 
   useEffect(() => {
@@ -297,11 +313,12 @@ export function ItemDetailPage() {
   const isReporter = Boolean(user?.id && item[ITEM_OWNER_COLUMN] && user.id === item[ITEM_OWNER_COLUMN])
   const isStaff = resolvedRole === ROLES.ADMIN || resolvedRole === ROLES.CUSTODIAN
   const normalizedStatus = normalizeEnum(item.status, ITEM_STATUSES)
+  const isAwaitingDropoff =
+    item.type === ITEM_TYPES.FOUND && normalizedStatus === ITEM_STATUSES.REPORTED
   const isClaimableFoundStatus =
-    normalizedStatus === ITEM_STATUSES.REPORTED ||
     normalizedStatus === ITEM_STATUSES.IN_STOCK ||
     normalizedStatus === ITEM_STATUSES.IN_CUSTODY
-  // Only a FOUND item in an active status can be claimed by a signed-in non-reporter without an existing active claim.
+  // Only a FOUND item received at the office (in_stock or in_custody) can be claimed by a signed-in non-reporter without an existing active claim.
   const canClaim =
     Boolean(user?.id) &&
     item.type === ITEM_TYPES.FOUND &&
@@ -310,16 +327,73 @@ export function ItemDetailPage() {
     isClaimableFoundStatus
   const claimUnavailableReason =
     item.type === ITEM_TYPES.FOUND && !isReporter && !activeClaim && !isClaimableFoundStatus
-      ? normalizedStatus === ITEM_STATUSES.RETURNED
-        ? 'Claim unavailable: this item has already been returned to its owner.'
-        : normalizedStatus === ITEM_STATUSES.CLAIMED
-          ? 'Claim unavailable: an approved claim is already in progress for this item.'
-          : 'Claim unavailable: this item is no longer active in custody.'
+      ? isAwaitingDropoff
+        ? 'Claim unavailable: this item is awaiting drop-off at the Security Office.'
+        : normalizedStatus === ITEM_STATUSES.RETURNED
+          ? 'Claim unavailable: this item has already been returned to its owner.'
+          : normalizedStatus === ITEM_STATUSES.CLAIMED
+            ? 'Claim unavailable: an approved claim is already in progress for this item.'
+            : 'Claim unavailable: this item is no longer active in custody.'
       : null
   const canMarkAsFound =
     item.type === ITEM_TYPES.LOST &&
     (isReporter || isStaff) &&
     normalizedStatus === ITEM_STATUSES.REPORTED
+  const isOpenLost =
+    item.type === ITEM_TYPES.LOST &&
+    !['returned', 'disposed', 'transferred', 'removed'].includes(normalizedStatus)
+  const canReportFoundForLost = Boolean(user?.id) && isOpenLost && !isReporter
+
+  const handleSubmitFoundForLost = async (e) => {
+    e.preventDefault()
+    if (foundSubmitting) return
+    setFoundError('')
+    if (!foundForm.confirmedGenuine) {
+      setFoundError('Please confirm that this report is genuine.')
+      return
+    }
+    setFoundSubmitting(true)
+    try {
+      let photoUrl = null
+      if (foundPhotoFile) {
+        const val = validateImageFile(foundPhotoFile)
+        if (!val.valid) {
+          setFoundError(val.error || 'Invalid image file.')
+          setFoundSubmitting(false)
+          return
+        }
+        const up = await uploadItemImage(foundPhotoFile, { userId: user.id })
+        if (up.error) {
+          setFoundError(up.error.message || 'Image upload failed.')
+          setFoundSubmitting(false)
+          return
+        }
+        photoUrl = up.data?.publicUrl || null
+      }
+      const res = await api.post('/items', {
+        type: 'found',
+        related_lost_item_id: item.id,
+        title: `Found: ${item.title}`.slice(0, 120),
+        category: item.category,
+        location: foundForm.location.trim(),
+        date_lost_or_found: foundForm.incident_date,
+        description: foundForm.description.trim(),
+        color: foundForm.color.trim(),
+        photo_url: photoUrl,
+      })
+      if (!res.success) {
+        setFoundError(res.error || 'Could not submit found report.')
+        setFoundSubmitting(false)
+        return
+      }
+      toast.success('Found report submitted! Please bring the item to the Security Office.')
+      setFoundResult(res.data)
+    } catch (err) {
+      setFoundError(err?.message || 'Unexpected error submitting report.')
+    } finally {
+      setFoundSubmitting(false)
+    }
+  }
   const imageSrc = item[ITEM_COLUMNS.IMAGE_URL] || item.image_url
 
   return (
@@ -380,8 +454,22 @@ export function ItemDetailPage() {
                 <span className="text-xs font-semibold uppercase tracking-wide text-primary-600 dark:text-primary-400">
                   {item.type} · {item.category}
                 </span>
-                <StatusBadge status={(item.status || 'reported').toLowerCase()} />
+                <StatusBadge status={isAwaitingDropoff ? 'awaiting_dropoff' : (item.status || 'reported').toLowerCase()} />
               </div>
+
+              {isAwaitingDropoff && item.dropoff_deadline && (
+                <p className="text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-lg px-3 py-1.5">
+                  Please deliver by {formatDate(item.dropoff_deadline)}
+                </p>
+              )}
+              {isStaff && item.related_lost_item_id && (
+                <p className="text-xs font-medium text-primary-800 dark:text-primary-200 bg-primary-50 dark:bg-primary-950/40 border border-primary-200 dark:border-primary-800 rounded-lg px-3 py-1.5">
+                  Reported against lost item{' '}
+                  <Link to={`/item/${item.related_lost_item_id}`} className="font-mono underline">
+                    #{item.related_lost_item_id.slice(0, 8)}
+                  </Link>
+                </p>
+              )}
 
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{item.title}</h1>
 
@@ -571,6 +659,18 @@ export function ItemDetailPage() {
                   Mark as Found
                 </Button>
               )}
+              {canReportFoundForLost && (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setFoundResult(null)
+                    setFoundError('')
+                    setFoundModalOpen(true)
+                  }}
+                >
+                  I found this
+                </Button>
+              )}
               {activeClaim && (
                 <Button
                   variant="primary"
@@ -591,6 +691,14 @@ export function ItemDetailPage() {
                 <p className="w-full text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-lg px-3 py-2">
                   {claimUnavailableReason}
                 </p>
+              )}
+              {item.receipt_id && (isReporter || isStaff) && (
+                <Button
+                  variant="outline"
+                  onClick={() => navigate(`/receipt/${item.receipt_id}`)}
+                >
+                  View Office Receipt ({item.receipt_id})
+                </Button>
               )}
               {(item.type === ITEM_TYPES.LOST || normalizedStatus === ITEM_STATUSES.RETURNED) && (
                 <Button
@@ -633,6 +741,10 @@ export function ItemDetailPage() {
         </div>
       </Card>
 
+      {isAwaitingDropoff && isReporter && (
+        <DropoffGuidanceCard item={item} />
+      )}
+
       <Modal
         isOpen={confirmFoundOpen}
         onClose={() => {
@@ -669,6 +781,124 @@ export function ItemDetailPage() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        isOpen={foundModalOpen}
+        onClose={() => {
+          if (!foundSubmitting) setFoundModalOpen(false)
+        }}
+        title={foundResult ? 'Drop-off Confirmation' : `I found "${item.title}"`}
+        size="lg"
+      >
+        <PhoneRequiredGate userId={user?.id}>
+          {foundResult ? (
+            <div className="space-y-4">
+              <DropoffGuidanceCard item={foundResult} />
+              <div className="flex justify-end">
+                <Button onClick={() => setFoundModalOpen(false)}>Done</Button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmitFoundForLost} className="space-y-4">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-3 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                Please report honestly. False reports and fake claims waste volunteers&apos; time and can keep items from their real owners. All reports and claims are logged, and false ones can lead to account suspension and referral to campus authorities.
+              </div>
+              {foundError && (
+                <p className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+                  {foundError}
+                </p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+                    Where did you find it? *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    placeholder="e.g. Main Library 2nd floor"
+                    value={foundForm.location}
+                    onChange={(e) => setFoundForm((p) => ({ ...p, location: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+                    When did you find it? *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    max={new Date().toISOString().slice(0, 10)}
+                    value={foundForm.incident_date}
+                    onChange={(e) => setFoundForm((p) => ({ ...p, incident_date: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+                  Colour (optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={50}
+                  placeholder="e.g. Black"
+                  value={foundForm.color}
+                  onChange={(e) => setFoundForm((p) => ({ ...p, color: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+                  Description (colour, condition, anything distinctive) *
+                </label>
+                <textarea
+                  required
+                  minLength={10}
+                  maxLength={2000}
+                  rows={3}
+                  placeholder="Describe condition, markings, stickers, etc. (at least 10 characters)"
+                  value={foundForm.description}
+                  onChange={(e) => setFoundForm((p) => ({ ...p, description: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+                  Optional Photo
+                </label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => setFoundPhotoFile(e.target.files?.[0] || null)}
+                  className="block w-full text-xs text-slate-600 dark:text-slate-300"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  required
+                  checked={foundForm.confirmedGenuine}
+                  onChange={(e) => setFoundForm((p) => ({ ...p, confirmedGenuine: e.target.checked }))}
+                  className="h-4 w-4 rounded border-slate-300 text-primary-600"
+                />
+                <span>I confirm this is genuine</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" onClick={() => setFoundModalOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={foundSubmitting}>
+                  {foundSubmitting ? 'Submitting...' : 'Submit Found Report'}
+                </Button>
+              </div>
+            </form>
+          )}
+        </PhoneRequiredGate>
       </Modal>
     </div>
   )

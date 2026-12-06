@@ -46,7 +46,7 @@ describeDb('Proxy Reporters & Staff On-Behalf Reporting (Integration)', () => {
       email,
       password,
       email_confirm: true,
-      user_metadata: { full_name: fullName, ...(studentId ? { student_id: studentId } : {}) },
+      user_metadata: { full_name: fullName, phone: '+919000000902', ...(studentId ? { student_id: studentId } : {}) },
     })
     if (error || !created?.user) {
       throw new Error(`createUser failed for ${email}: ${error?.message}`)

@@ -7,6 +7,7 @@ import { cn } from '../../utils'
 export const StatusBadge = ({ status, className }) => {
   const statusStyles = {
     reported: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200',
+    awaiting_dropoff: 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200',
     in_custody: 'bg-primary-100 text-primary-800 dark:bg-primary-900/50 dark:text-primary-300',
     in_stock: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-300',
     claimed: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
@@ -31,6 +32,7 @@ export const StatusBadge = ({ status, className }) => {
 
   const statusLabels = {
     reported: 'Reported',
+    awaiting_dropoff: 'Awaiting drop-off',
     in_custody: 'In Custody',
     in_stock: 'In Stock',
     claimed: 'Claimed',

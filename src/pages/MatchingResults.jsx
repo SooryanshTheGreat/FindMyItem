@@ -169,7 +169,7 @@ export default function MatchingResults() {
           />
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
-            {matches.map(({ item, score, confidence }) => (
+            {matches.map(({ item, score, confidence, isDirectLostLink }) => (
               <div key={item.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 {item.photo_url && (
                   <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
@@ -183,6 +183,11 @@ export default function MatchingResults() {
                 <div className="space-y-2 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-semibold text-slate-900 dark:text-white">{item.title}</h3>
+                    {isDirectLostLink && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-100 text-primary-800 dark:bg-primary-900/50 dark:text-primary-200">
+                        Reported against your lost item
+                      </span>
+                    )}
                     <span
                       className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
                         CONFIDENCE_STYLES[confidence] || CONFIDENCE_STYLES.Low
@@ -207,7 +212,7 @@ export default function MatchingResults() {
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Category: {item.category || '-'} · Color: {item.color || '-'} · Found at: {item.location || '-'}
                   </p>
-                  <ReporterLine item={item} isStaff={isStaff} />
+                  {(!isDirectLostLink || isStaff) && <ReporterLine item={item} isStaff={isStaff} />}
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">
