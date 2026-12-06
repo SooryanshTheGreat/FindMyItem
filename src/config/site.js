@@ -19,3 +19,4 @@ export const OFFICE_INFO = {
   bringList: ['Your Campus / Student ID Card', 'Your Registered Phone'],
   safetyNote: 'Keep the item safe until you hand it over.',
 }
+// Build trigger check
