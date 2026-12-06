@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Button } from '../components/common/Button'
 import { Card } from '../components/common/Card'
 import { Input } from '../components/common/Input'
 import { SceneBackground } from '../components/common/SceneBackground'
+import { TurnstileWidget, isCaptchaEnabled } from '../components/common/TurnstileWidget'
 import { ART_SCENES } from '../assets/art/manifest.js'
 import { useAuth } from '../contexts/AuthContext'
 import { normalizeRole } from '../utils/dbContract.js'
@@ -46,10 +47,17 @@ export default function LoginPage({ initialMode = 'signin' }) {
   const [awaitingConfirm, setAwaitingConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
+  const [captchaToken, setCaptchaToken] = useState('')
+  const turnstileRef = useRef(null)
 
   const isSignUp = mode === 'register'
   const isReset = mode === 'reset'
   const returnTo = sanitizeReturnUrl(location.state?.from)
+
+  useEffect(() => {
+    setCaptchaToken('')
+    turnstileRef.current?.reset?.()
+  }, [mode])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -61,7 +69,8 @@ export default function LoginPage({ initialMode = 'signin' }) {
         if (!trimmedEmail || !trimmedEmail.includes('@')) {
           throw new Error('Enter a valid email address.')
         }
-        await resetPassword?.(trimmedEmail)
+        const resetFn = resetPassword || actions?.resetPassword
+        await resetFn?.(trimmedEmail, isCaptchaEnabled ? { captchaToken } : undefined)
         setNotice(`If an account exists for ${trimmedEmail}, a password reset link has been sent.`)
         toast.success('Password reset email sent')
       } else if (isSignUp) {
@@ -82,7 +91,13 @@ export default function LoginPage({ initialMode = 'signin' }) {
             throw new Error('An account with this Student / Staff ID is already registered.')
           }
         }
-        const result = await signUp(trimmedEmail, password, fullName.trim(), trimmedSid)
+        const result = await signUp({
+          email: trimmedEmail,
+          password,
+          fullName: fullName.trim(),
+          studentId: trimmedSid,
+          ...(isCaptchaEnabled ? { captchaToken } : {}),
+        })
         if (result?.session) {
           toast.success('Account created')
           navigate(returnTo || getDashboardRouteForRole(result?.role || 'member'), { replace: true })
@@ -93,7 +108,11 @@ export default function LoginPage({ initialMode = 'signin' }) {
           )
         }
       } else {
-        const result = await signIn(email.trim(), password)
+        const result = await signIn({
+          email: email.trim(),
+          password,
+          ...(isCaptchaEnabled ? { captchaToken } : {}),
+        })
         const trimmedSid = studentId.trim()
         if (trimmedSid && !result?.profile?.student_id && actions?.updateProfile) {
           try {
@@ -114,6 +133,10 @@ export default function LoginPage({ initialMode = 'signin' }) {
       toast.error(err?.message || (isSignUp ? 'Sign up failed' : isReset ? 'Reset failed' : 'Sign in failed'))
     } finally {
       setBusy(false)
+      if (isCaptchaEnabled) {
+        setCaptchaToken('')
+        turnstileRef.current?.reset?.()
+      }
     }
   }
 
@@ -127,6 +150,10 @@ export default function LoginPage({ initialMode = 'signin' }) {
       toast.error(err?.message || 'Could not resend confirmation link')
     } finally {
       setBusy(false)
+      if (isCaptchaEnabled) {
+        setCaptchaToken('')
+        turnstileRef.current?.reset?.()
+      }
     }
   }
 
@@ -255,11 +282,10 @@ export default function LoginPage({ initialMode = 'signin' }) {
               required
             />
           )}
-          {/* Reserved slot for Turnstile bot-protection widget (disabled in hackathon demo) */}
-          <div data-turnstile-slot="reserved" aria-hidden="true" className="hidden" />
+          <TurnstileWidget ref={turnstileRef} onTokenChange={setCaptchaToken} />
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || (isCaptchaEnabled && !captchaToken)}
             className="btn-press w-full min-h-[44px] h-10 px-4 rounded-xl bg-primary-600 text-white font-medium hover:bg-primary-700 disabled:opacity-50"
           >
             {busy

@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    base: '/FindMyItem/',
+    base: env.VITE_BASE || '/',
     plugins: [react()],
     define,
     server: {

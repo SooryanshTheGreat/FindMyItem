@@ -37,18 +37,29 @@ export const SAFE_PROFILE_FIELDS = ['full_name', 'student_id', 'phone', 'avatar_
  * detectSessionInUrl in src/lib/supabase.js).
  */
 function getAuthRedirectUrl() {
-  if (typeof window === 'undefined') return undefined
   const base = import.meta.env?.BASE_URL || '/'
-  return `${window.location.origin}${base}`
+  const siteUrl = String(import.meta.env?.VITE_SITE_URL || '').trim().replace(/\/+$/, '')
+  if (siteUrl) {
+    const cleanBase = base.replace(/\/+$/, '')
+    if (cleanBase && siteUrl.endsWith(cleanBase)) {
+      return `${siteUrl}/`
+    }
+    return base === '/' ? `${siteUrl}/` : `${siteUrl}${base.startsWith('/') ? base : `/${base}`}`
+  }
+  if (typeof window !== 'undefined') {
+    return `${window.location.origin}${base}`
+  }
+  return undefined
 }
 
-export async function signUp({ email, password, fullName = '', studentId = '' }) {
+export async function signUp({ email, password, fullName = '', studentId = '', captchaToken = '' }) {
   const emailRedirectTo = getAuthRedirectUrl()
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
       ...(emailRedirectTo ? { emailRedirectTo } : {}),
+      ...(captchaToken ? { captchaToken } : {}),
       data: {
         full_name: fullName,
         student_id: String(studentId || '').trim(),
@@ -112,8 +123,12 @@ export async function resendSignupOtp(email) {
 }
 
 /** Sign in with email + password. Returns `{ user, session }`. */
-export async function signIn({ email, password }) {
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+export async function signIn({ email, password, captchaToken = '' }) {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+    ...(captchaToken ? { options: { captchaToken } } : {}),
+  })
   if (error) throw new AuthError('signIn', error)
   return data
 }
@@ -136,11 +151,16 @@ export async function getSession() {
  * `redirectTo` MUST be a URL registered in Supabase -> Authentication ->
  * URL Configuration (default here: the app's own origin).
  */
-export async function resetPassword(
-  email,
-  redirectTo = `${window.location.origin}${import.meta.env.BASE_URL}`
-) {
-  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo })
+export async function resetPassword(email, optionsOrRedirectTo) {
+  const opts =
+    typeof optionsOrRedirectTo === 'string'
+      ? { redirectTo: optionsOrRedirectTo }
+      : (optionsOrRedirectTo || {})
+  const redirectTo = opts.redirectTo || getAuthRedirectUrl()
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    ...(redirectTo ? { redirectTo } : {}),
+    ...(opts.captchaToken ? { captchaToken: opts.captchaToken } : {}),
+  })
   if (error) throw new AuthError('resetPassword', error)
 }
 

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createClient } from '@supabase/supabase-js'
 import { app } from '../../server/index.js'
 import { connectPgWithSsl } from '../../scripts/db-run.mjs'
+import { createSessionViaAdminLink } from '../../scripts/lib/adminSession.mjs'
 
 const DATABASE_URL = process.env.DATABASE_URL
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
@@ -60,16 +61,13 @@ describeDb('Proxy Reporters & Staff On-Behalf Reporting (Integration)', () => {
     const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
     })
-    const { data: signInData, error: signErr } = await client.auth.signInWithPassword({ email, password })
-    if (signErr || !signInData?.session?.access_token) {
-      throw new Error(`signIn failed for ${email}: ${signErr?.message}`)
-    }
+    const session = await createSessionViaAdminLink(supabaseAdmin, client, email)
     return {
       id: userId,
       email,
       fullName,
       studentId: studentId || null,
-      token: signInData.session.access_token,
+      token: session.access_token,
       client,
     }
   }

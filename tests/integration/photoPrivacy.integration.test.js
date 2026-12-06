@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js'
 import pg from 'pg'
 import sharp from 'sharp'
 import { app } from '../../server/index.js'
+import { createSessionViaAdminLink } from '../../scripts/lib/adminSession.mjs'
 
 const RUN_DB = process.env.REQUIRE_DB === '1' && Boolean(process.env.DATABASE_URL)
 
@@ -81,12 +82,8 @@ describePhoto('Server-Side Found-Item Photo Privacy & Sharp Pipeline (Real Files
       .from('profiles')
       .upsert({ id: uid, email, full_name: `Photo ${prefix}`, role }, { onConflict: 'id' })
 
-    const { data: signInData, error: signInErr } = await supabaseAnon.auth.signInWithPassword({
-      email,
-      password,
-    })
-    if (signInErr) throw signInErr
-    return { id: uid, token: signInData.session.access_token }
+    const session = await createSessionViaAdminLink(supabaseAdmin, supabaseAnon, email)
+    return { id: uid, token: session.access_token }
   }
 
   it('enforces 24px blurred preview (<2KB), blocks originals/anon/pending, and reveals 60s signed URL on approve', async () => {

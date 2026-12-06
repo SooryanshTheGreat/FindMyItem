@@ -8,6 +8,7 @@ import { handoverService } from '../../src/services/handoverService'
 import { INVENTORY_STATUSES, inventoryService } from '../../src/services/inventoryService'
 import { ERROR_CODES } from '../../src/services/serviceUtils'
 import { runExpireStaleHandovers } from '../../src/jobs/expireHandovers'
+import { createSessionViaAdminLink } from '../../scripts/lib/adminSession.mjs'
 
 const SUPABASE_URL = process.env.SUPABASE_URL
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -67,17 +68,11 @@ describeE2E('Member 3 Live Supabase Service-Layer & PostgREST E2E (No Mocks)', (
       if (profErr) throw new Error(`Failed creating E2E profile ${key}: ${profErr.message}`)
     }
 
-    // Sign in member1 via real Supabase Auth + ANON_KEY for PostgREST HTTP probes
-    const { data: signInData, error: signInErr } = await anonClient.auth.signInWithPassword({
-      email: users.member1.email,
-      password: users.member1.password,
-    })
-    if (signInErr || !signInData?.session?.access_token) {
-      throw new Error(`Failed signing in E2E member1: ${signInErr?.message}`)
-    }
+    // Obtain real user session via admin.generateLink + verifyOtp (works when CAPTCHA is on)
+    const session = await createSessionViaAdminLink(supabaseAdmin, anonClient, users.member1.email)
 
     member1JwtClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      global: { headers: { Authorization: `Bearer ${signInData.session.access_token}` } },
+      global: { headers: { Authorization: `Bearer ${session.access_token}` } },
       auth: { autoRefreshToken: false, persistSession: false },
     })
 

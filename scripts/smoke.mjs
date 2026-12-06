@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
+import { createSessionViaAdminLink } from './lib/adminSession.mjs'
 
 const API_BASE = process.env.API_BASE_URL || 'http://localhost:3001'
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
@@ -63,17 +64,11 @@ async function createAndSignInUser(role, prefix) {
     .from('profiles')
     .upsert({ id: userId, email, full_name: `Smoke ${prefix}`, role }, { onConflict: 'id' })
 
-  const { data: signInData, error: signInErr } = await supabaseAnon.auth.signInWithPassword({
-    email,
-    password,
-  })
-  if (signInErr || !signInData?.session?.access_token) {
-    throw new Error(`Failed signing in test ${role}: ${signInErr?.message || 'no token'}`)
-  }
+  const session = await createSessionViaAdminLink(supabaseAdmin, supabaseAnon, email)
 
   return {
     id: userId,
-    token: signInData.session.access_token,
+    token: session.access_token,
   }
 }
 
