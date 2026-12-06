@@ -4,7 +4,7 @@ Campus Lost & Found management web application built with React 18, Vite, Tailwi
 
 ## Environment Setup (`.env.local`)
 Configure these variable names in `.env.local` (never commit values or expose server keys in `VITE_*`):
-- Frontend (`VITE_*`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_BASE_URL`
+- Frontend (`VITE_*`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_BASE_URL` (+ optional `VITE_SITE_URL`, `VITE_CAPTCHA_ENABLED`, `VITE_TURNSTILE_SITE_KEY`, `VITE_DEMO_MODE`; leave `VITE_BASE` unset for the Vercel root deployment)
 - Backend & DB scripts: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `HANDOVER_OTP_PEPPER`, `CORS_ALLOWLIST`
 - Optional rate-limit overrides: `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_GENERAL_MAX`, `RATE_LIMIT_ADMIN_MAX`, `RATE_LIMIT_SENSITIVE_MAX`
 - Destructive dev/demo script guards: `ALLOW_DESTRUCTIVE_DB_TESTS`, `RESET_CONFIRM_HOST`
@@ -22,6 +22,21 @@ Configure these variable names in `.env.local` (never commit values or expose se
    - `20261205151000_remove_photo_blur_and_reveal.sql`
    - `20261205153000_db_login_wall_and_hardening.sql`
    - `20261205154000_revoke_item_secret_columns.sql`
+
+## Deployment
+
+- **Frontend**: Vercel (Vite static build at root — `VITE_BASE` stays unset so `vite.config.js` falls back to `base: '/'`; SPA rewrite configured in `vercel.json`). The previous GitHub Pages deployment is retired.
+- **Backend API**: Render — `https://findmyitem-ffq4.onrender.com` (start command `node server/index.js`).
+- **Database & Auth**: Supabase.
+
+Required Vercel environment variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`,
+`VITE_API_BASE_URL` (= `https://findmyitem-ffq4.onrender.com`), `VITE_DEMO_MODE=false`.
+Optional: `VITE_SITE_URL` (must match the Vercel production domain if set),
+`VITE_CAPTCHA_ENABLED`, `VITE_TURNSTILE_SITE_KEY` (public key only).
+Set `CORS_ALLOWLIST` on Render to include the Vercel domain. See
+**[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for the full runbook (Render CORS,
+Supabase auth URL/redirect configuration, preview deployments, testing, and
+troubleshooting).
 
 ## Common Commands
 - Start dev frontend + API server: `npm run dev:all`
