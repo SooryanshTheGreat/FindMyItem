@@ -19,6 +19,7 @@ function getDashboardRouteForRole(roleValue) {
 
 function sanitizeReturnUrl(rawFrom) {
   if (typeof rawFrom !== 'string') return null
+  if ([...rawFrom].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) return null
   const trimmed = rawFrom.trim()
   if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return null
   if (/^\/(login|register|reset-password)(\?|$)/i.test(trimmed)) return null

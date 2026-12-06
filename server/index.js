@@ -12,7 +12,7 @@ import { inventoryService } from '../src/services/inventoryService.js'
 import { FOUND_ORIGINALS_BUCKET, processAndUploadItemPhoto } from '../src/services/photoPipeline.js'
 import { processAndUploadEvidence, getEvidenceSignedUrl } from '../src/services/evidenceService.js'
 import { enrichItemsWithReporter } from '../src/services/reporterDisplay.js'
-import { ERROR_CODES } from '../src/services/serviceUtils.js'
+import { ERROR_CODES, validateUuid } from '../src/services/serviceUtils.js'
 
 const PORT = Number(process.env.API_PORT || process.env.PORT || 3001)
 
@@ -132,6 +132,7 @@ function requireRole(allowedRoles) {
 }
 
 export const app = express()
+app.set('trust proxy', 1)
 app.use(helmet())
 
 const DEFAULT_ALLOWED_ORIGINS = [
@@ -235,9 +236,9 @@ app.get(
   requireRole(['ADMIN', 'CUSTODIAN']),
   async (req, res) => {
     try {
-      const path = String(req.query.path || '')
-      if (!path) {
-        return res.status(400).json({ success: false, error: 'Path is required.', code: ERROR_CODES.VALIDATION_ERROR })
+      const path = String(req.query.path || '').trim()
+      if (!path || path.includes('..') || path.startsWith('/')) {
+        return res.status(400).json({ success: false, error: 'Invalid evidence path.', code: ERROR_CODES.VALIDATION_ERROR })
       }
       const signedUrl = await getEvidenceSignedUrl(path, 300)
       if (!signedUrl) {
@@ -289,7 +290,17 @@ app.get('/api/items', authenticate, async (req, res) => {
       .select(SAFE_ITEM_COLUMNS)
       .order('created_at', { ascending: false })
       .limit(100)
-    if (req.query.type) query = query.eq('type', String(req.query.type).toLowerCase())
+    if (req.query.type) {
+      const normalizedType = String(req.query.type).trim().toLowerCase()
+      if (normalizedType !== 'lost' && normalizedType !== 'found') {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid type parameter. Must be lost or found.',
+          code: ERROR_CODES.VALIDATION_ERROR,
+        })
+      }
+      query = query.eq('type', normalizedType)
+    }
     if (req.query.mine === '1') {
       if (req.query.includeProxy === '1' && isStaff) {
         query = query.or(`created_by.eq.${req.auth.userId},logged_by_staff_id.eq.${req.auth.userId}`)
@@ -316,11 +327,15 @@ app.get('/api/items', authenticate, async (req, res) => {
 
 app.get('/api/items/:itemId', authenticate, async (req, res) => {
   try {
+    const idCheck = validateUuid(req.params.itemId, 'itemId')
+    if (!idCheck.valid) {
+      return res.status(400).json({ success: false, error: idCheck.error, code: ERROR_CODES.VALIDATION_ERROR })
+    }
     const isStaff = ['ADMIN', 'CUSTODIAN'].includes(req.auth.role)
     const { data, error } = await supabaseAdmin
       .from('items')
       .select(SAFE_ITEM_COLUMNS)
-      .eq('id', req.params.itemId)
+      .eq('id', idCheck.value)
       .single()
 
     if (error || !data) {
@@ -341,7 +356,11 @@ app.get('/api/items/:itemId/questions', authenticate, async (req, res) => {
 
 app.get('/api/items/:itemId/private-details', authenticate, async (req, res) => {
   try {
-    const itemId = String(req.params.itemId || '').trim()
+    const idCheck = validateUuid(req.params.itemId, 'itemId')
+    if (!idCheck.valid) {
+      return res.status(400).json({ success: false, error: idCheck.error, code: ERROR_CODES.VALIDATION_ERROR })
+    }
+    const itemId = idCheck.value
     const { data: item, error } = await supabaseAdmin
       .from('items')
       .select('id, created_by, hidden_details')
@@ -429,17 +448,18 @@ app.get('/api/items/:itemId/photo', authenticate, async (req, res) => {
   }
 })
 
-// GET /api/matches?lostItemId= (any signed-in user)
+// GET /api/matches?lostItemId= (owner or staff only)
 app.get('/api/matches', authenticate, async (req, res) => {
   try {
-    const lostItemId = String(req.query.lostItemId || '').trim()
-    if (!lostItemId) {
+    const idCheck = validateUuid(req.query.lostItemId, 'lostItemId')
+    if (!idCheck.valid) {
       return res.status(400).json({
         success: false,
-        error: 'lostItemId query parameter is required.',
+        error: idCheck.error || 'Valid lostItemId query parameter is required.',
         code: ERROR_CODES.VALIDATION_ERROR,
       })
     }
+    const lostItemId = idCheck.value
 
     const { data: lostItem, error: lostErr } = await supabaseAdmin
       .from('items')
@@ -449,6 +469,15 @@ app.get('/api/matches', authenticate, async (req, res) => {
 
     if (lostErr || !lostItem) {
       return res.status(404).json({ success: false, error: 'Lost item not found.', code: ERROR_CODES.NOT_FOUND })
+    }
+
+    const isStaff = ['ADMIN', 'CUSTODIAN'].includes(req.auth.role)
+    if (!isStaff && lostItem.created_by !== req.auth.userId) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: you can only view matches for your own lost reports.',
+        code: ERROR_CODES.UNAUTHORIZED,
+      })
     }
 
     const { data: foundItems, error: foundErr } = await supabaseAdmin
@@ -462,7 +491,6 @@ app.get('/api/matches', authenticate, async (req, res) => {
       return res.status(500).json({ success: false, error: 'Failed to fetch found items.', code: ERROR_CODES.DATABASE_ERROR })
     }
 
-    const isStaff = ['ADMIN', 'CUSTODIAN'].includes(req.auth.role)
     const matches = findMatches(lostItem, foundItems || [])
     const enrichedItems = await enrichItemsWithReporter(
       matches.map((m) => m.item),
