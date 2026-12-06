@@ -26,6 +26,19 @@ if (process.env.RESET_CONFIRM_HOST !== targetHost) {
   process.exit(1)
 }
 
+const wipeAllUsers = process.env.WIPE_ALL_USERS === '1'
+const keepEmails = [...new Set(
+  String(process.env.KEEP_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+)]
+
+if (keepEmails.length === 0 && !wipeAllUsers) {
+  console.error('[db:wipe] REFUSED: KEEP_EMAILS is empty. Set KEEP_EMAILS or set WIPE_ALL_USERS=1.')
+  process.exit(1)
+}
+
 const APP_TABLES = [
   'public.audit_logs',
   'public.handover_verification_attempts',
@@ -33,7 +46,10 @@ const APP_TABLES = [
   'public.handovers',
   'public.matches',
   'public.claims',
+  'public.notifications',
+  'public.staff_lookup_logs',
   'public.items',
+  'public.proxy_reporters',
   'public.profiles',
   'auth.users',
 ]
@@ -80,6 +96,28 @@ async function main() {
     const beforeCounts = await getCounts(client)
     console.log('[db:wipe] Counts BEFORE:', JSON.stringify(beforeCounts))
 
+    let keepIds = []
+    if (keepEmails.length > 0) {
+      const { rows: keptAuthRows } = await client.query(
+        `SELECT id, lower(email) AS email FROM auth.users WHERE lower(email) = ANY($1::text[])`,
+        [keepEmails]
+      )
+      const foundEmails = new Set(keptAuthRows.map((r) => r.email))
+      const missingEmails = keepEmails.filter((e) => !foundEmails.has(e))
+      if (missingEmails.length > 0) {
+        throw new Error(`KEEP_EMAILS missing from auth.users: ${missingEmails.join(', ')}`)
+      }
+      keepIds = keptAuthRows.map((r) => r.id)
+      const { rows: keptProfiles } = await client.query(
+        `SELECT lower(email) AS email, role FROM public.profiles WHERE id = ANY($1::uuid[]) ORDER BY email`,
+        [keepIds]
+      )
+      console.log('[db:wipe] KEEP_EMAILS surviving:', JSON.stringify(keptProfiles))
+    } else {
+      console.log('[db:wipe] WIPE_ALL_USERS=1: deleting ALL auth.users and profiles.')
+    }
+    console.log(`[db:wipe] auth.users to delete: ${beforeCounts['auth.users'] - keepIds.length}`)
+
     await client.query('BEGIN')
     try {
       await client.query(`ALTER TABLE public.audit_logs DISABLE TRIGGER trg_audit_logs_no_update_delete_stmt`)
@@ -92,9 +130,17 @@ async function main() {
       await client.query(`DELETE FROM public.matches`)
       await client.query(`UPDATE public.items SET active_claim_id = NULL`)
       await client.query(`DELETE FROM public.claims`)
+      await client.query(`DELETE FROM public.notifications`)
+      await client.query(`DELETE FROM public.staff_lookup_logs`)
       await client.query(`DELETE FROM public.items`)
-      await client.query(`DELETE FROM public.profiles`)
-      await client.query(`DELETE FROM auth.users`)
+      await client.query(`DELETE FROM public.proxy_reporters`)
+      if (keepIds.length > 0) {
+        await client.query(`DELETE FROM public.profiles WHERE id <> ALL($1::uuid[])`, [keepIds])
+        await client.query(`DELETE FROM auth.users WHERE id <> ALL($1::uuid[])`, [keepIds])
+      } else {
+        await client.query(`DELETE FROM public.profiles`)
+        await client.query(`DELETE FROM auth.users`)
+      }
 
       await client.query(`ALTER TABLE public.audit_logs ENABLE TRIGGER trg_audit_logs_no_update_delete_stmt`)
       await client.query(`ALTER TABLE public.audit_logs ENABLE TRIGGER trg_audit_logs_no_truncate`)
@@ -123,9 +169,14 @@ async function main() {
     // Proof checks
     const afterCounts = await getCounts(client)
     console.log('[db:wipe] Counts AFTER:', JSON.stringify(afterCounts))
-    const nonZero = Object.entries(afterCounts).filter(([, n]) => n !== 0)
-    if (nonZero.length > 0) {
-      throw new Error(`Expected all app tables empty, remaining: ${JSON.stringify(nonZero)}`)
+    const nonZeroData = Object.entries(afterCounts).filter(
+      ([tbl, n]) => tbl !== 'public.profiles' && tbl !== 'auth.users' && n !== 0
+    )
+    if (nonZeroData.length > 0) {
+      throw new Error(`Expected all non-user tables empty, remaining: ${JSON.stringify(nonZeroData)}`)
+    }
+    if (afterCounts['public.profiles'] !== keepIds.length || afterCounts['auth.users'] !== keepIds.length) {
+      throw new Error(`Kept user count mismatch: expected ${keepIds.length}`)
     }
 
     const trgRes = await client.query(`
@@ -139,9 +190,9 @@ async function main() {
       throw new Error('audit_logs immutability triggers are not enabled!')
     }
 
-    // Confirm UPDATE and DELETE on audit_logs fail
     let updateBlocked = false
     let deleteBlocked = false
+    let truncateBlocked = false
     try {
       await client.query(`UPDATE public.audit_logs SET action = 'x'`)
     } catch (e) {
@@ -152,12 +203,19 @@ async function main() {
     } catch (e) {
       deleteBlocked = /immutable/i.test(e.message) || e.code === '42501'
     }
-    console.log(`[db:wipe] Immutability proof: updateBlocked=${updateBlocked}, deleteBlocked=${deleteBlocked}`)
-    if (!updateBlocked || !deleteBlocked) {
-      throw new Error('audit_logs UPDATE/DELETE immutability check failed!')
+    try {
+      await client.query(`TRUNCATE TABLE public.audit_logs`)
+    } catch (e) {
+      truncateBlocked = /immutable|truncate/i.test(e.message) || e.code === '42501'
+    }
+    console.log(
+      `[db:wipe] Immutability proof: updateBlocked=${updateBlocked}, deleteBlocked=${deleteBlocked}, truncateBlocked=${truncateBlocked}`
+    )
+    if (!updateBlocked || !deleteBlocked || !truncateBlocked) {
+      throw new Error('audit_logs UPDATE/DELETE/TRUNCATE immutability check failed!')
     }
 
-    console.log('[db:wipe] PASS: All app tables empty, item-images cleared, triggers enabled & blocking mutations.')
+    console.log('[db:wipe] PASS: Data wiped, KEEP_EMAILS preserved, item-images cleared, triggers active.')
   } finally {
     await client.end()
   }

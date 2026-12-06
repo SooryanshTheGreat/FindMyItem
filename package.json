@@ -20,6 +20,7 @@
     "db:reset:dev": "node --env-file=.env.local scripts/db-reset-dev.mjs",
     "db:wipe": "node --env-file=.env.local scripts/db-wipe-demo.mjs",
     "seed:demo": "node --env-file=.env.local scripts/seed-demo.mjs",
+    "make:user": "node --env-file=.env.local scripts/make-user.mjs",
     "demo:reset": "node --env-file=.env.local scripts/demo-reset.mjs",
     "scan:secrets": "node scripts/scan-dist-secrets.mjs",
     "smoke": "node --env-file=.env.local scripts/smoke.mjs",

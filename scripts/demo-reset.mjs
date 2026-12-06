@@ -24,39 +24,43 @@ const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 })
 
 const DEMO_LOST_TITLES = [
-  'Black wireless earbuds',
-  'Blue Hydro Flask water bottle',
+  'Black boAt Airdopes case',
+  'Navy Milton water bottle with a dent',
+  'Grey Dell laptop charger 65W',
   'Student ID card',
-  'Grey laptop charger',
+  'Blue Wildcraft backpack',
+  'Green Yonex badminton racket',
+  'Yellow umbrella with wooden handle',
+  'Purple eyeglasses in hard case',
 ]
 
 async function main() {
   const { data: profiles } = await supabaseAdmin
     .from('profiles')
     .select('id, email')
-    .in('email', ['demo.claimant@demo.local', 'demo.custodian@demo.local', 'demo.finder5@demo.local', 'demo.finder6@demo.local'])
+    .in('email', [
+      'demo.custodian@demo.local',
+      'student1@demo.local',
+      'student2@demo.local',
+      'student3@demo.local',
+      'student4@demo.local',
+    ])
 
-  const claimant = (profiles || []).find((p) => p.email === 'demo.claimant@demo.local')
-  const custodian = (profiles || []).find((p) => p.email === 'demo.custodian@demo.local')
-  const lostOwnerIds = (profiles || [])
-    .filter((p) => p.email !== 'demo.custodian@demo.local')
-    .map((p) => p.id)
+  const byEmail = new Map((profiles || []).map((p) => [p.email, p.id]))
+  const custodianId = byEmail.get('demo.custodian@demo.local')
 
-  // Only reset active demo FOUND items (`DEMO-FOUND-%`, `DEMO-PROXY-%`) and 4 demo LOST items.
-  // Never deletes `audit_logs` and never recreates `DEMO-RET-%` returned history.
+  // Reset only active demo FOUND items (`DEMO-FOUND-%`, `DEMO-PROXY-%`) and 8 demo LOST items.
+  // Never deletes `audit_logs` and never touches `DEMO-RET-%` returned history.
   const { data: demoFound } = await supabaseAdmin
     .from('items')
     .select('id, tag_number')
     .or('tag_number.like.DEMO-FOUND-%,tag_number.like.DEMO-PROXY-%')
 
-  const { data: demoLost } = lostOwnerIds.length
-    ? await supabaseAdmin
-        .from('items')
-        .select('id, title')
-        .eq('type', 'lost')
-        .in('created_by', lostOwnerIds)
-        .in('title', DEMO_LOST_TITLES)
-    : { data: [] }
+  const { data: demoLost } = await supabaseAdmin
+    .from('items')
+    .select('id, title')
+    .eq('type', 'lost')
+    .in('title', DEMO_LOST_TITLES)
 
   const activeItemIds = [
     ...new Set([...(demoFound || []).map((f) => f.id), ...(demoLost || []).map((l) => l.id)]),
@@ -94,33 +98,35 @@ async function main() {
     await supabaseAdmin
       .from('items')
       .update({
-        status: 'in_stock',
+        status: 'in_custody',
         active_claim_id: null,
         pre_claim_status: null,
-        ...(custodian?.id ? { custodian_id: custodian.id } : {}),
+        ...(custodianId ? { custodian_id: custodianId } : {}),
       })
       .in('id', demoFound.map((f) => f.id))
   }
 
-  // Restore the single PENDING claim on DEMO-FOUND-005 ("Brown leather wallet")
-  const wallet = (demoFound || []).find((f) => f.tag_number === 'DEMO-FOUND-005')
-  if (wallet && claimant?.id) {
-    const res = await claimService.submitClaim({
-      itemId: wallet.id,
-      claimantId: claimant.id,
-      answers: { q_1: 'Metro transit card' },
-    })
-    if (!res.success) {
-      throw new Error(`Failed restoring pending claim on Brown leather wallet: ${res.error}`)
+  // Restore the 3 pending claims on DEMO-FOUND-003..005
+  const pendingTargets = [
+    { tag: 'DEMO-FOUND-003', email: 'student2@demo.local', answers: { q_1: 'Bottom right rim', q_2: 'D.M.' } },
+    { tag: 'DEMO-FOUND-004', email: 'student3@demo.local', answers: { q_1: 'Formula for Laplace transform', q_2: 'Yellow tape' } },
+    { tag: 'DEMO-FOUND-005', email: 'student4@demo.local', answers: { q_1: 'Metro smart card', q_2: 'Passport photo and library receipt' } },
+  ]
+  for (const pt of pendingTargets) {
+    const item = (demoFound || []).find((f) => f.tag_number === pt.tag)
+    const claimantId = byEmail.get(pt.email)
+    if (item && claimantId) {
+      const res = await claimService.submitClaim({ itemId: item.id, claimantId, answers: pt.answers })
+      if (!res.success) throw new Error(`Failed restoring pending claim on ${pt.tag}: ${res.error}`)
     }
   }
 
   console.log(
-    `[demo:reset] Reset ${demoLost?.length || 0} lost + ${demoFound?.length || 0} found demo items, restored 1 pending wallet claim; audit_logs and returned items untouched.`
+    `[demo:reset] Reset ${demoLost?.length || 0} lost + ${demoFound?.length || 0} found demo items, restored 3 pending claims; audit_logs and returned items untouched.`
   )
 }
 
 main().catch((err) => {
-  console.error('[demo:reset] Failed:', err.message)
+  console.error('[demo:reset] ERROR:', err.message)
   process.exit(1)
 })

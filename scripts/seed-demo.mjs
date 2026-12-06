@@ -1,183 +1,187 @@
-import zlib from 'node:zlib'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
+import sharp from 'sharp'
 import { claimService, CLAIM_STATUSES } from '../src/services/claimService.js'
 import { handoverService } from '../src/services/handoverService.js'
-import { processAndUploadItemPhoto } from '../src/services/photoPipeline.js'
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD
 
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
   console.error('Error: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in .env.local')
   process.exit(1)
 }
 
-const DEMO_PASSWORD = process.env.DEMO_USER_PASSWORD || 'DemoPass123!'
-
-const MAIN_ACCOUNTS = [
-  { email: 'demo.claimant@demo.local', fullName: 'Aarav Patel', role: 'member', studentId: 'STU-2026-001', optIn: false },
-  { email: 'demo.custodian@demo.local', fullName: 'Meera Nair', role: 'custodian', studentId: 'STF-2026-002', optIn: false },
-  { email: 'demo.admin@demo.local', fullName: 'Vikram Rao', role: 'admin', studentId: 'ADM-2026-003', optIn: false },
-]
-
-const FINDER_ACCOUNTS = [
-  { email: 'demo.finder1@demo.local', fullName: 'Ananya Sharma', role: 'member', studentId: 'STU-2026-101', returns: 5 },
-  { email: 'demo.finder2@demo.local', fullName: 'Rohan Verma', role: 'member', studentId: 'STU-2026-102', returns: 4 },
-  { email: 'demo.finder3@demo.local', fullName: 'Priya Menon', role: 'member', studentId: 'STU-2026-103', returns: 3 },
-  { email: 'demo.finder4@demo.local', fullName: 'Kabir Mehta', role: 'member', studentId: 'STU-2026-104', returns: 2 },
-  { email: 'demo.finder5@demo.local', fullName: 'Sneha Iyer', role: 'member', studentId: 'STU-2026-105', returns: 1 },
-  { email: 'demo.finder6@demo.local', fullName: 'Arjun Kulkarni', role: 'member', studentId: 'STU-2026-106', returns: 1 },
-]
+if (!DEMO_PASSWORD || DEMO_PASSWORD.length < 12) {
+  console.error('Error: DEMO_PASSWORD must be set in .env.local and be at least 12 characters.')
+  process.exit(1)
+}
 
 const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
 })
 
-const FONT_5X7 = {
-  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
-  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
-  C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
-  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
-  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
-  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
-  G: ['01111', '10000', '10000', '10111', '10001', '10001', '01111'],
-  H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
-  I: ['01110', '00100', '00100', '00100', '00100', '00100', '01110'],
-  J: ['00111', '00010', '00010', '00010', '10010', '10010', '01100'],
-  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
-  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
-  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
-  N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
-  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
-  P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
-  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
-  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
-  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
-  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
-  V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
-  W: ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
-  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
-  ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
+const STAFF_ACCOUNTS = [
+  { email: 'demo.admin@demo.local', fullName: 'Meera Kulkarni', role: 'admin', studentId: 'ADM-2026-001', optIn: false },
+  { email: 'demo.custodian@demo.local', fullName: 'Arjun Malhotra', role: 'custodian', studentId: 'STF-2026-001', optIn: false },
+  { email: 'demo.custodian2@demo.local', fullName: 'Farhan Sheikh', role: 'custodian', studentId: 'STF-2026-002', optIn: false },
+]
+
+const STUDENT_ACCOUNTS = [
+  { email: 'student1@demo.local', fullName: 'Priya Nair', studentId: 'STU-2026-001', dept: 'CSE', year: 2 },
+  { email: 'student2@demo.local', fullName: 'Rohan Gupta', studentId: 'STU-2026-002', dept: 'ECE', year: 3 },
+  { email: 'student3@demo.local', fullName: 'Ananya Iyer', studentId: 'STU-2026-003', dept: 'ME', year: 1 },
+  { email: 'student4@demo.local', fullName: 'Kabir Singh', studentId: 'STU-2026-004', dept: 'CE', year: 4 },
+  { email: 'student5@demo.local', fullName: 'Sneha Reddy', studentId: 'STU-2026-005', dept: 'IT', year: 2 },
+  { email: 'student6@demo.local', fullName: 'Vikram Patel', studentId: 'STU-2026-006', dept: 'EEE', year: 3 },
+  { email: 'student7@demo.local', fullName: 'Ishita Bansal', studentId: 'STU-2026-007', dept: 'CSE', year: 1 },
+  { email: 'student8@demo.local', fullName: 'Aditya Rao', studentId: 'STU-2026-008', dept: 'BT', year: 4 },
+  { email: 'student9@demo.local', fullName: 'Neha Joshi', studentId: 'STU-2026-009', dept: 'CH', year: 2 },
+  { email: 'student10@demo.local', fullName: 'Karan Mehta', studentId: 'STU-2026-010', dept: 'AE', year: 3 },
+  { email: 'student11@demo.local', fullName: 'Divya Menon', studentId: 'STU-2026-011', dept: 'CSE', year: 4 },
+  { email: 'student12@demo.local', fullName: 'Sahil Verma', studentId: 'STU-2026-012', dept: 'ECE', year: 1 },
+  { email: 'student13@demo.local', fullName: 'Tanvi Deshmukh', studentId: 'STU-2026-013', dept: 'DS', year: 2 },
+  { email: 'student14@demo.local', fullName: 'Harsh Vardhan', studentId: 'STU-2026-014', dept: 'ME', year: 3 },
+].map((s) => ({ ...s, role: 'member', optIn: true }))
+
+const COLOR_HEX = {
+  black: '#232830',
+  navy: '#1e3552',
+  blue: '#2b5b84',
+  red: '#8c3333',
+  brown: '#6b472e',
+  silver: '#6e7681',
+  grey: '#586069',
+  white: '#8d96a0',
+  tan: '#9c7853',
+  green: '#2e6347',
+  yellow: '#9c7a24',
+  purple: '#5a3d7a',
 }
 
-function crc32(buf) {
-  let c = 0xffffffff
-  for (let i = 0; i < buf.length; i += 1) {
-    c ^= buf[i]
-    for (let k = 0; k < 8; k += 1) {
-      c = (c >>> 1) ^ (0xedb88320 & -(c & 1))
-    }
+function resolveIconFile(category, title = '') {
+  const lowerTitle = String(title).toLowerCase()
+  const lowerCat = String(category).toLowerCase()
+  if (lowerTitle.includes('airdopes') || lowerTitle.includes('earbud') || lowerTitle.includes('headphone')) {
+    return 'icon-headphones-256.png'
   }
-  return (c ^ 0xffffffff) >>> 0
-}
-
-function pngChunk(type, data) {
-  const len = Buffer.alloc(4)
-  len.writeUInt32BE(data.length, 0)
-  const typeBuf = Buffer.from(type, 'ascii')
-  const crcBuf = Buffer.alloc(4)
-  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0)
-  return Buffer.concat([len, typeBuf, data, crcBuf])
-}
-
-/**
- * Generates a small (< 5 KB) valid 240x160 PNG with a colored frame, inner card,
- * and centered bitmap label text (no private details in the image).
- */
-function buildLabeledPng(bgRgb, accentRgb, labelText) {
-  const w = 240
-  const h = 160
-  const pixels = Buffer.alloc(w * h * 4)
-
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const idx = (y * w + x) * 4
-      const inCard = x >= 22 && x < w - 22 && y >= 22 && y < h - 22
-      const rgb = inCard ? [250, 248, 245] : bgRgb
-      pixels[idx] = rgb[0]
-      pixels[idx + 1] = rgb[1]
-      pixels[idx + 2] = rgb[2]
-      pixels[idx + 3] = 255
-    }
+  if (lowerTitle.includes('phone') || lowerTitle.includes('smartphone')) {
+    return 'icon-phone-256.png'
   }
-
-  const text = String(labelText || 'ITEM').toUpperCase().slice(0, 10)
-  const scale = 3
-  const charStep = 6 * scale
-  const textWidth = text.length * charStep - scale
-  const startX = Math.max(28, Math.floor((w - textWidth) / 2))
-  const startY = Math.floor((h - 7 * scale) / 2)
-
-  let cx = startX
-  for (const ch of text) {
-    const glyph = FONT_5X7[ch] || FONT_5X7[' ']
-    for (let gy = 0; gy < 7; gy += 1) {
-      for (let gx = 0; gx < 5; gx += 1) {
-        if (glyph[gy][gx] === '1') {
-          for (let dy = 0; dy < scale; dy += 1) {
-            for (let dx = 0; dx < scale; dx += 1) {
-              const px = cx + gx * scale + dx
-              const py = startY + gy * scale + dy
-              if (px >= 0 && px < w && py >= 0 && py < h) {
-                const idx = (py * w + px) * 4
-                pixels[idx] = accentRgb[0]
-                pixels[idx + 1] = accentRgb[1]
-                pixels[idx + 2] = accentRgb[2]
-                pixels[idx + 3] = 255
-              }
-            }
-          }
-        }
-      }
-    }
-    cx += charStep
+  if (lowerCat === 'bags' || lowerTitle.includes('backpack')) return 'icon-backpack-256.png'
+  if (lowerCat === 'bottles' || lowerTitle.includes('bottle')) return 'icon-bottle-256.png'
+  if (lowerCat === 'keys' || lowerTitle.includes('key')) return 'icon-keys-256.png'
+  if (lowerCat === 'books' || lowerTitle.includes('diary') || lowerTitle.includes('notebook')) {
+    return 'icon-diary-256.png'
   }
-
-  const raw = Buffer.alloc((w * 4 + 1) * h)
-  for (let y = 0; y < h; y += 1) {
-    raw[y * (w * 4 + 1)] = 0
-    pixels.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4)
-  }
-
-  const ihdr = Buffer.alloc(13)
-  ihdr.writeUInt32BE(w, 0)
-  ihdr.writeUInt32BE(h, 4)
-  ihdr[8] = 8
-  ihdr[9] = 6
-
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', zlib.deflateSync(raw)),
-    pngChunk('IEND', Buffer.alloc(0)),
-  ])
+  return null
 }
 
-async function uploadDemoPhoto(slug, bgRgb, accentRgb, label, itemType = 'lost') {
-  const png = buildLabeledPng(bgRgb, accentRgb, label)
-  return processAndUploadItemPhoto(png, { itemType, userId: `demo-${slug}` })
-}
-
-async function ensureDemoUser(account, existingUsers) {
-  const match = existingUsers.find(
-    (u) => String(u.email || '').toLowerCase() === account.email.toLowerCase()
+async function generateAndUploadPhoto(itemType, category, color, title) {
+  const bgHex = COLOR_HEX[String(color || '').toLowerCase()] || '#475569'
+  const bgSvg = Buffer.from(
+    `<svg width="800" height="600" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="vig" cx="50%" cy="50%" r="70%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.10"/>
+          <stop offset="100%" stop-color="#000000" stop-opacity="0.38"/>
+        </radialGradient>
+      </defs>
+      <rect width="800" height="600" fill="${bgHex}"/>
+      <rect width="800" height="600" fill="url(#vig)"/>
+    </svg>`
   )
 
+  const iconFilename = resolveIconFile(category, title)
+  let overlayBuffer
+  if (iconFilename) {
+    const iconPath = path.resolve(process.cwd(), 'src/assets/art/icons', iconFilename)
+    if (fs.existsSync(iconPath)) {
+      overlayBuffer = await sharp(iconPath).resize(280, 280, { fit: 'contain' }).png().toBuffer()
+    }
+  }
+  if (!overlayBuffer) {
+    overlayBuffer = Buffer.from(
+      `<svg width="240" height="240" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="120" cy="120" r="108" fill="#faf6ee" fill-opacity="0.92"/>
+        <rect x="68" y="84" width="104" height="72" rx="14" fill="none" stroke="#132a2e" stroke-width="10"/>
+        <circle cx="120" cy="120" r="18" fill="#b85318"/>
+      </svg>`
+    )
+  }
+
+  const jpegBuffer = await sharp(bgSvg)
+    .composite([{ input: overlayBuffer, gravity: 'center' }])
+    .jpeg({ quality: 84, mozjpeg: true })
+    .toBuffer()
+
+  if (jpegBuffer.length >= 150 * 1024) {
+    throw new Error(`Generated photo exceeded 150 KB (${jpegBuffer.length} bytes)`)
+  }
+
+  const storagePath = `${itemType}/${crypto.randomUUID()}.jpg`
+  const { error: upErr } = await supabaseAdmin.storage
+    .from('item-images')
+    .upload(storagePath, jpegBuffer, { contentType: 'image/jpeg', upsert: false })
+  if (upErr) throw new Error(`Storage upload failed (${storagePath}): ${upErr.message}`)
+
+  const { data } = supabaseAdmin.storage.from('item-images').getPublicUrl(storagePath)
+  return data.publicUrl
+}
+
+function daysAgoDate(days) {
+  return new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)
+}
+
+function daysAgoIso(days) {
+  return new Date(Date.now() - days * 86400000).toISOString()
+}
+
+async function listAllUsersMap() {
+  const byEmail = new Map()
+  let page = 1
+  while (true) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 200 })
+    if (error) throw new Error(`Failed listing auth users: ${error.message}`)
+    const users = data?.users || []
+    for (const u of users) {
+      if (u.email) byEmail.set(u.email.toLowerCase(), u)
+    }
+    if (users.length < 200) break
+    page += 1
+  }
+  return byEmail
+}
+
+async function ensureUser(account, existingUsersMap) {
+  const existing = existingUsersMap.get(account.email.toLowerCase())
   let userId
-  if (match) {
-    const { data, error } = await supabaseAdmin.auth.admin.updateUserById(match.id, {
+
+  if (existing) {
+    userId = existing.id
+    const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
       password: DEMO_PASSWORD,
       email_confirm: true,
-      user_metadata: { full_name: account.fullName, student_id: account.studentId },
+      user_metadata: {
+        full_name: account.fullName,
+        student_id: account.studentId,
+        ...(account.dept ? { department: account.dept, year: account.year } : {}),
+      },
     })
-    if (error) throw new Error(`Failed updating ${account.email}: ${error.message}`)
-    userId = data.user.id
+    if (updErr) throw new Error(`Failed updating ${account.email}: ${updErr.message}`)
   } else {
     const { data, error } = await supabaseAdmin.auth.admin.createUser({
       email: account.email,
       password: DEMO_PASSWORD,
       email_confirm: true,
-      user_metadata: { full_name: account.fullName, student_id: account.studentId },
+      user_metadata: {
+        full_name: account.fullName,
+        student_id: account.studentId,
+        ...(account.dept ? { department: account.dept, year: account.year } : {}),
+      },
     })
     if (error || !data?.user) {
       throw new Error(`Failed creating ${account.email}: ${error?.message || 'unknown'}`)
@@ -185,19 +189,17 @@ async function ensureDemoUser(account, existingUsers) {
     userId = data.user.id
   }
 
-  const { error: profErr } = await supabaseAdmin
-    .from('profiles')
-    .upsert(
-      {
-        id: userId,
-        email: account.email,
-        full_name: account.fullName,
-        student_id: account.studentId,
-        role: account.role,
-        leaderboard_opt_in: Boolean(account.optIn ?? true),
-      },
-      { onConflict: 'id' }
-    )
+  const { error: profErr } = await supabaseAdmin.from('profiles').upsert(
+    {
+      id: userId,
+      email: account.email,
+      full_name: account.fullName,
+      student_id: account.studentId,
+      role: account.role,
+      leaderboard_opt_in: Boolean(account.optIn ?? true),
+    },
+    { onConflict: 'id' }
+  )
   if (profErr) throw new Error(`Failed upserting profile ${account.email}: ${profErr.message}`)
   return { ...account, id: userId }
 }
@@ -205,7 +207,7 @@ async function ensureDemoUser(account, existingUsers) {
 async function ensureLostItem(spec) {
   const { data: existing, error: selErr } = await supabaseAdmin
     .from('items')
-    .select('id, title, status')
+    .select('id, title, status, photo_url')
     .eq('type', 'lost')
     .eq('created_by', spec.created_by)
     .eq('title', spec.title)
@@ -214,27 +216,14 @@ async function ensureLostItem(spec) {
   if (selErr) throw new Error(`Failed querying lost item ${spec.title}: ${selErr.message}`)
 
   if (existing) {
-    const { data, error } = await supabaseAdmin
-      .from('items')
-      .update({
-        category: spec.category,
-        description: spec.description,
-        color: spec.color,
-        location: spec.location,
-        photo_url: spec.photo_url,
-        status: 'reported',
-      })
-      .eq('id', existing.id)
-      .select('id, title, status')
-      .single()
-    if (error) throw new Error(`Failed updating lost item ${spec.title}: ${error.message}`)
-    return data
+    return existing
   }
 
+  const photoUrl = await generateAndUploadPhoto('lost', spec.category, spec.color, spec.title)
   const { data, error } = await supabaseAdmin
     .from('items')
-    .insert(spec)
-    .select('id, title, status')
+    .insert({ ...spec, photo_url: photoUrl })
+    .select('id, title, status, photo_url')
     .single()
   if (error) throw new Error(`Failed inserting lost item ${spec.title}: ${error.message}`)
   return data
@@ -243,44 +232,39 @@ async function ensureLostItem(spec) {
 async function ensureFoundItem(spec) {
   const { data: existing, error: selErr } = await supabaseAdmin
     .from('items')
-    .select('id, title, status')
+    .select('id, title, status, photo_url')
     .eq('tag_number', spec.tag_number)
     .limit(1)
     .maybeSingle()
   if (selErr) throw new Error(`Failed querying ${spec.tag_number}: ${selErr.message}`)
 
   if (existing) {
-    const { data, error } = await supabaseAdmin
-      .from('items')
-      .update({
-        category: spec.category,
-        title: spec.title,
-        description: spec.description,
-        color: spec.color,
-        location: spec.location,
-        shelf_location: spec.shelf_location,
-        custodian_id: spec.custodian_id,
-        hidden_details: spec.hidden_details,
-        photo_url: spec.photo_url,
-        original_photo_path: spec.original_photo_path ?? null,
-      })
-      .eq('id', existing.id)
-      .select('id, title, status')
-      .single()
-    if (error) throw new Error(`Failed updating ${spec.tag_number}: ${error.message}`)
-    return data
+    return existing
   }
 
+  const photoUrl = await generateAndUploadPhoto('found', spec.category, spec.color, spec.title)
   const { data, error } = await supabaseAdmin
     .from('items')
-    .insert(spec)
-    .select('id, title, status')
+    .insert({ ...spec, photo_url: photoUrl })
+    .select('id, title, status, photo_url')
     .single()
   if (error) throw new Error(`Failed inserting ${spec.tag_number}: ${error.message}`)
   return data
 }
 
-async function ensureReturnedViaRealFlow({ tagNumber, title, category, color, location, finderId, claimantId, adminId, custodianId, photoData, today }) {
+async function ensureReturnedViaRealFlow({
+  tagNumber,
+  title,
+  category,
+  color,
+  brand,
+  location,
+  finderId,
+  claimantId,
+  adminId,
+  custodianId,
+  daysAgo,
+}) {
   const { data: existing } = await supabaseAdmin
     .from('items')
     .select('id, title, status')
@@ -289,41 +273,37 @@ async function ensureReturnedViaRealFlow({ tagNumber, title, category, color, lo
     .maybeSingle()
 
   if (existing && existing.status === 'returned') {
-    await supabaseAdmin
-      .from('items')
-      .update({
-        photo_url: photoData.photoUrl,
-        original_photo_path: photoData.originalPhotoPath,
-      })
-      .eq('id', existing.id)
     return existing
   }
 
   const secretCode = `RET-${tagNumber}`
-  const foundRow = existing
-    ? existing
-    : await ensureFoundItem({
-        type: 'found',
-        category,
-        title,
-        description: `${title} turned in at the Campus Desk near ${location}.`,
-        color,
-        location,
-        date_lost_or_found: today,
-        created_by: finderId,
-        custodian_id: custodianId,
-        photo_url: photoData.photoUrl,
-        original_photo_path: photoData.originalPhotoPath,
-        status: 'in_stock',
-        tag_number: tagNumber,
-        shelf_location: 'Archive-R1',
-        hidden_details: JSON.stringify([{ id: 'q_1', question: 'Confirm campus return tag code?', answer: secretCode }]),
-      })
+  const foundRow =
+    existing ||
+    (await ensureFoundItem({
+      type: 'found',
+      category,
+      title,
+      description: `${title} handed in at the desk near ${location}.`,
+      color,
+      brand,
+      location,
+      date_lost_or_found: daysAgoDate(daysAgo),
+      created_at: daysAgoIso(daysAgo),
+      created_by: finderId,
+      custodian_id: custodianId,
+      status: 'in_stock',
+      tag_number: tagNumber,
+      shelf_location: 'Archive-R1',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'Confirm desk return verification code?', answer: secretCode },
+        { id: 'q_2', question: 'Where was it turned in?', answer: location },
+      ]),
+    }))
 
   const claimRes = await claimService.submitClaim({
     itemId: foundRow.id,
     claimantId,
-    answers: { q_1: secretCode },
+    answers: { q_1: secretCode, q_2: location },
   })
   if (!claimRes.success || !claimRes.data?.id) {
     throw new Error(`Demo returned submitClaim failed (${tagNumber}): ${claimRes.error}`)
@@ -332,435 +312,560 @@ async function ensureReturnedViaRealFlow({ tagNumber, title, category, color, lo
   const approveRes = await claimService.reviewClaim({
     claimId: claimRes.data.id,
     reviewerId: adminId,
-    decision: CLAIM_STATUSES.APPROVED,
-    adminRemarks: 'Verified ownership at campus desk.',
+    decision: 'approved',
+    adminRemarks: 'Verified and returned at campus desk',
     autoGenerateOtp: true,
-    rejectCompetingClaims: false,
   })
   const otp = approveRes.data?.handover?.otp
   if (!approveRes.success || !otp) {
-    throw new Error(`Demo returned approve failed (${tagNumber}): ${approveRes.error}`)
+    throw new Error(`Demo returned reviewClaim failed (${tagNumber}): ${approveRes.error}`)
   }
 
-  const verifyRes = await handoverService.verifyHandoverOtp({
+  const handoverRes = await handoverService.verifyHandoverOtp({
     claimId: claimRes.data.id,
     otp,
     custodianId,
     idVerified: true,
-    remarks: 'Seeded historical verified handover.',
+    remarks: 'Demo return handover',
   })
-  if (!verifyRes.success) {
-    throw new Error(`Demo returned verify failed (${tagNumber}): ${verifyRes.error}`)
+  if (!handoverRes.success) {
+    throw new Error(`Demo returned handover failed (${tagNumber}): ${handoverRes.error}`)
   }
 
-  const { data: finalItem } = await supabaseAdmin
-    .from('items')
-    .select('id, title, status')
-    .eq('id', foundRow.id)
-    .single()
-  return finalItem
+  return { id: foundRow.id, title, status: 'returned' }
 }
 
 async function main() {
-  const { data: userPage, error: listErr } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 })
-  if (listErr) throw new Error(`Failed listing auth users: ${listErr.message}`)
-  const existingUsers = userPage?.users || []
-
-  const mainUsers = {}
-  for (const acct of MAIN_ACCOUNTS) {
-    mainUsers[acct.role] = await ensureDemoUser(acct, existingUsers)
+  const existingUsersMap = await listAllUsersMap()
+  const staff = {}
+  for (const acc of STAFF_ACCOUNTS) {
+    const u = await ensureUser(acc, existingUsersMap)
+    staff[acc.email] = u
+  }
+  const students = []
+  for (const acc of STUDENT_ACCOUNTS) {
+    students.push(await ensureUser(acc, existingUsersMap))
   }
 
-  const finders = []
-  for (const f of FINDER_ACCOUNTS) {
-    finders.push(await ensureDemoUser(f, existingUsers))
+  const adminId = staff['demo.admin@demo.local'].id
+  const custodian1Id = staff['demo.custodian@demo.local'].id
+  const custodian2Id = staff['demo.custodian2@demo.local'].id
+
+  // 11 direct FOUND items in custody + 1 PROXY item = 12 FOUND items total
+  const foundSpecs = [
+    {
+      tag_number: 'DEMO-FOUND-001',
+      type: 'found',
+      category: 'Electronics',
+      title: 'Black boAt Airdopes case',
+      description: 'Matte black boAt Airdopes charging case picked up near the study carrels on the 2nd floor.',
+      color: 'Black',
+      brand: 'boAt',
+      location: 'Central Library 2nd floor',
+      shelf_location: 'Shelf A-1',
+      date_lost_or_found: daysAgoDate(2),
+      created_at: daysAgoIso(2),
+      created_by: students[1].id,
+      custodian_id: custodian1Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What sticker is on the back of the case?', answer: 'Blue lightning sticker' },
+        { id: 'q_2', question: 'Which earbud tip is missing or different?', answer: 'Right bud has small grey tip' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-002',
+      type: 'found',
+      category: 'Keys',
+      title: 'Keys with a red tag',
+      description: 'Bunch of two brass keys and a locker key attached to a red fabric keyring near the gate.',
+      color: 'Red',
+      brand: 'Godrej',
+      location: 'Bus stop gate 2',
+      shelf_location: 'Shelf A-2',
+      date_lost_or_found: daysAgoDate(3),
+      created_at: daysAgoIso(3),
+      created_by: students[2].id,
+      custodian_id: custodian1Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What hostel room number is stamped on the red tag?', answer: 'B-214' },
+        { id: 'q_2', question: 'How many keys are on the ring?', answer: 'Three keys' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-003',
+      type: 'found',
+      category: 'Bottles',
+      title: 'Navy Milton water bottle with a dent',
+      description: 'Insulated 750ml navy steel bottle left beside the weight rack at the Sports Complex gym.',
+      color: 'Navy',
+      brand: 'Milton',
+      location: 'Sports Complex gym',
+      shelf_location: 'Shelf A-3',
+      date_lost_or_found: daysAgoDate(4),
+      created_at: daysAgoIso(4),
+      created_by: students[3].id,
+      custodian_id: custodian1Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'Where is the dent located?', answer: 'Bottom right rim' },
+        { id: 'q_2', question: 'What initial is scratched under the base?', answer: 'D.M.' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-004',
+      type: 'found',
+      category: 'Electronics',
+      title: 'Casio fx-991EX calculator',
+      description: 'Black scientific calculator left on the front bench after the morning engineering quiz.',
+      color: 'Black',
+      brand: 'Casio',
+      location: 'Lecture Hall 4',
+      shelf_location: 'Shelf B-1',
+      date_lost_or_found: daysAgoDate(5),
+      created_at: daysAgoIso(5),
+      created_by: students[4].id,
+      custodian_id: custodian1Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What is written inside the slide cover?', answer: 'Formula for Laplace transform' },
+        { id: 'q_2', question: 'What colour tape is on the battery door?', answer: 'Yellow tape' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-005',
+      type: 'found',
+      category: 'Wallets',
+      title: 'Brown leather wallet',
+      description: 'Folded brown leather bifold wallet handed in at the Block C canteen counter after lunch.',
+      color: 'Brown',
+      brand: 'Woodland',
+      location: 'Block C canteen',
+      shelf_location: 'Shelf B-2',
+      date_lost_or_found: daysAgoDate(6),
+      created_at: daysAgoIso(6),
+      created_by: students[5].id,
+      custodian_id: custodian2Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'Which transit card is inside the front sleeve?', answer: 'Metro smart card' },
+        { id: 'q_2', question: 'What photo or slip is in the coin pocket?', answer: 'Passport photo and library receipt' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-006',
+      type: 'found',
+      category: 'Bags',
+      title: 'Blue Wildcraft backpack',
+      description: 'Medium royal-blue backpack with two zipped compartments left near the Hostel B reading room.',
+      color: 'Blue',
+      brand: 'Wildcraft',
+      location: 'Hostel B reading room',
+      shelf_location: 'Shelf B-3',
+      date_lost_or_found: daysAgoDate(8),
+      created_at: daysAgoIso(8),
+      created_by: students[6].id,
+      custodian_id: custodian2Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What notebook is inside the main pocket?', answer: 'Spiral Data Structures notebook' },
+        { id: 'q_2', question: 'What keychain hangs from the front zip?', answer: 'Mini compass keyring' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-007',
+      type: 'found',
+      category: 'Accessories',
+      title: 'Silver Titan wristwatch',
+      description: 'Analogue silver strap wristwatch turned in at the Admin building reception desk.',
+      color: 'Silver',
+      brand: 'Titan',
+      location: 'Admin building',
+      shelf_location: 'Shelf C-1',
+      date_lost_or_found: daysAgoDate(9),
+      created_at: daysAgoIso(9),
+      created_by: students[7].id,
+      custodian_id: custodian1Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What date is engraved on the case back?', answer: '14 Aug 2024' },
+        { id: 'q_2', question: 'What colour is the second hand?', answer: 'Crimson red' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-008',
+      type: 'found',
+      category: 'Electronics',
+      title: 'Grey Dell laptop charger 65W',
+      description: 'USB-C 65W Dell power adapter found plugged under row 3 in Lecture Hall 4.',
+      color: 'Grey',
+      brand: 'Dell',
+      location: 'Lecture Hall 4',
+      shelf_location: 'Shelf C-2',
+      date_lost_or_found: daysAgoDate(10),
+      created_at: daysAgoIso(10),
+      created_by: students[8].id,
+      custodian_id: custodian2Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What band wraps the DC cable?', answer: 'Orange velcro strap' },
+        { id: 'q_2', question: 'What initials are on the brick label?', answer: 'S.V. in black marker' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-009',
+      type: 'found',
+      category: 'ID Cards',
+      title: 'Student ID card',
+      description: 'Laminated campus student ID card with lanyard found by the Central Library printer.',
+      color: 'White',
+      brand: 'Campus ID',
+      location: 'Central Library 2nd floor',
+      shelf_location: 'Shelf C-3',
+      date_lost_or_found: daysAgoDate(12),
+      created_at: daysAgoIso(12),
+      created_by: students[9].id,
+      custodian_id: custodian1Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What department is printed on the card?', answer: 'Data Science' },
+        { id: 'q_2', question: 'What colour is the lanyard clip?', answer: 'Teal metal clip' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-010',
+      type: 'found',
+      category: 'Books',
+      title: 'Tan leatherette lab diary',
+      description: 'Hardbound A5 lab diary with elastic strap found on the table at Hostel B reading room.',
+      color: 'Tan',
+      brand: 'Classmate',
+      location: 'Hostel B reading room',
+      shelf_location: 'Shelf D-1',
+      date_lost_or_found: daysAgoDate(14),
+      created_at: daysAgoIso(14),
+      created_by: students[10].id,
+      custodian_id: custodian2Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What subject is written on the first page?', answer: 'Operating Systems notes' },
+        { id: 'q_2', question: 'What colour bookmark ribbon is attached?', answer: 'Burgundy ribbon' },
+      ]),
+    },
+    {
+      tag_number: 'DEMO-FOUND-011',
+      type: 'found',
+      category: 'Electronics',
+      title: 'Blue protective phone case',
+      description: 'Matte blue shockproof phone cover left on a corner table at Block C canteen.',
+      color: 'Blue',
+      brand: 'Spigen',
+      location: 'Block C canteen',
+      shelf_location: 'Shelf D-2',
+      date_lost_or_found: daysAgoDate(16),
+      created_at: daysAgoIso(16),
+      created_by: students[11].id,
+      custodian_id: custodian1Id,
+      status: 'in_custody',
+      hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What is tucked inside the inner card slot?', answer: 'Canteen coupon' },
+        { id: 'q_2', question: 'Which phone model does it fit?', answer: 'Pixel 8' },
+      ]),
+    },
+  ]
+
+  const foundItems = []
+  for (const spec of foundSpecs) {
+    foundItems.push(await ensureFoundItem(spec))
   }
 
-  const [
-    lostEarbudsImg,
-    lostBottleImg,
-    lostIdImg,
-    lostChargerImg,
-    foundEarbudsImg,
-    foundBottleImg,
-    foundIdImg,
-    foundChargerImg,
-    foundWalletImg,
-    foundKeysImg,
-    foundUmbrellaImg,
-    foundNotebookImg,
-    histImg,
-  ] = await Promise.all([
-    uploadDemoPhoto('lost-earbuds', [30, 41, 59], [19, 42, 46], 'EARBUDS', 'lost'),
-    uploadDemoPhoto('lost-bottle', [29, 78, 216], [19, 42, 46], 'BOTTLE', 'lost'),
-    uploadDemoPhoto('lost-id', [14, 116, 144], [19, 42, 46], 'ID CARD', 'lost'),
-    uploadDemoPhoto('lost-charger', [82, 82, 91], [19, 42, 46], 'CHARGER', 'lost'),
-    uploadDemoPhoto('found-earbuds', [19, 42, 46], [24, 24, 27], 'EARBUDS', 'found'),
-    uploadDemoPhoto('found-bottle', [37, 99, 235], [29, 78, 216], 'BOTTLE', 'found'),
-    uploadDemoPhoto('found-id', [15, 118, 110], [19, 42, 46], 'ID CARD', 'found'),
-    uploadDemoPhoto('found-charger', [113, 113, 122], [63, 63, 70], 'CHARGER', 'found'),
-    uploadDemoPhoto('found-wallet', [146, 64, 14], [120, 53, 15], 'WALLET', 'found'),
-    uploadDemoPhoto('found-keys', [185, 28, 28], [153, 27, 27], 'KEYS', 'found'),
-    uploadDemoPhoto('found-umbrella', [51, 65, 85], [30, 41, 59], 'UMBRELLA', 'found'),
-    uploadDemoPhoto('found-notebook', [217, 119, 6], [180, 83, 9], 'NOTEBOOK', 'found'),
-    uploadDemoPhoto('returned-sample', [21, 128, 61], [22, 101, 52], 'RETURNED', 'found'),
-  ])
+  // 12th FOUND item: PROXY DEMO for Rahul Verma (12622756, no account), logged by Arjun Malhotra, unclaimed
+  const { data: existingProxy } = await supabaseAdmin
+    .from('items')
+    .select('id, title, status')
+    .eq('tag_number', 'DEMO-PROXY-001')
+    .limit(1)
+    .maybeSingle()
 
-  const today = new Date().toISOString().slice(0, 10)
-  const custodianId = mainUsers.custodian.id
-  const adminId = mainUsers.admin.id
-  const claimantId = mainUsers.member.id
+  let proxyItem = existingProxy
+  if (!proxyItem) {
+    const proxyPhoto = await generateAndUploadPhoto('found', 'Electronics', 'Black', 'TI-84 Plus calculator')
+    const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('create_item_on_behalf', {
+      p_staff_id: custodian1Id,
+      p_student_id: '12622756',
+      p_full_name: 'Rahul Verma',
+      p_type: 'found',
+      p_category: 'Electronics',
+      p_title: 'TI-84 Plus scientific calculator',
+      p_description: 'Black graphing calculator brought to the Admin building desk by an unregistered student.',
+      p_color: 'Black',
+      p_brand: 'Texas Instruments',
+      p_date_lost_or_found: daysAgoDate(1),
+      p_location: 'Admin building',
+      p_hidden_details: JSON.stringify([
+        { id: 'q_1', question: 'What initials are written under the slide cover?', answer: 'RV' },
+        { id: 'q_2', question: 'What colour sticker is beside the screen?', answer: 'Silver star' },
+      ]),
+      p_photo_url: proxyPhoto,
+    })
+    if (rpcErr || !rpcRes?.item?.id) {
+      throw new Error(`Failed creating proxy item: ${rpcErr?.message || 'unknown'}`)
+    }
+    const { data: updatedProxy, error: pUpdErr } = await supabaseAdmin
+      .from('items')
+      .update({
+        tag_number: 'DEMO-PROXY-001',
+        shelf_location: 'Shelf D-3',
+        status: 'in_custody',
+      })
+      .eq('id', rpcRes.item.id)
+      .select('id, title, status')
+      .single()
+    if (pUpdErr) throw new Error(`Failed tagging proxy item: ${pUpdErr.message}`)
+    proxyItem = updatedProxy
+  }
+  foundItems.push(proxyItem)
 
-  // 4 LOST items
+  // 8 LOST items: 5 with matches (4+ High confidence, #1 by student1 -> unclaimed DEMO-FOUND-001), 3 with NO match
   const lostSpecs = [
     {
       type: 'lost',
       category: 'Electronics',
-      title: 'Black wireless earbuds',
-      description: 'Black wireless earbuds in matte charging case lost on Library 2nd floor.',
-      color: 'black',
-      location: 'Library',
-      date_lost_or_found: today,
-      created_by: claimantId,
-      photo_url: lostEarbudsImg.photoUrl,
+      title: 'Black boAt Airdopes case',
+      description: 'Lost my matte black boAt Airdopes charging case while studying on the 2nd floor.',
+      color: 'Black',
+      brand: 'boAt',
+      location: 'Central Library 2nd floor',
+      date_lost_or_found: daysAgoDate(2),
+      created_at: daysAgoIso(2),
+      created_by: students[0].id, // student1 -> High match to unclaimed DEMO-FOUND-001
       status: 'reported',
     },
     {
       type: 'lost',
-      category: 'Other',
-      title: 'Blue Hydro Flask water bottle',
-      description: '32oz insulated blue water bottle left near Cafeteria seating.',
-      color: 'blue',
-      location: 'Cafeteria',
-      date_lost_or_found: today,
-      created_by: claimantId,
-      photo_url: lostBottleImg.photoUrl,
+      category: 'Bottles',
+      title: 'Navy Milton water bottle with a dent',
+      description: 'Misplaced my 750ml navy Milton steel bottle near the Sports Complex gym rack.',
+      color: 'Navy',
+      brand: 'Milton',
+      location: 'Sports Complex gym',
+      date_lost_or_found: daysAgoDate(4),
+      created_at: daysAgoIso(4),
+      created_by: students[10].id,
       status: 'reported',
     },
     {
       type: 'lost',
-      category: 'Documents',
+      category: 'Electronics',
+      title: 'Grey Dell laptop charger 65W',
+      description: 'Left my grey Dell 65W USB-C charger under a seat in Lecture Hall 4.',
+      color: 'Grey',
+      brand: 'Dell',
+      location: 'Lecture Hall 4',
+      date_lost_or_found: daysAgoDate(10),
+      created_at: daysAgoIso(10),
+      created_by: students[11].id,
+      status: 'reported',
+    },
+    {
+      type: 'lost',
+      category: 'ID Cards',
       title: 'Student ID card',
-      description: 'Campus student ID card misplaced near Gym entrance.',
-      color: 'white',
-      location: 'Gym',
-      date_lost_or_found: today,
-      created_by: finders[4].id,
-      photo_url: lostIdImg.photoUrl,
+      description: 'Dropped my laminated campus ID card near the Central Library 2nd floor printer.',
+      color: 'White',
+      brand: 'Campus ID',
+      location: 'Central Library 2nd floor',
+      date_lost_or_found: daysAgoDate(12),
+      created_at: daysAgoIso(12),
+      created_by: students[12].id,
       status: 'reported',
     },
     {
       type: 'lost',
-      category: 'Electronics',
-      title: 'Grey laptop charger',
-      description: '65W USB-C grey power adapter left inside Auditorium.',
-      color: 'grey',
-      location: 'Auditorium',
-      date_lost_or_found: today,
-      created_by: finders[5].id,
-      photo_url: lostChargerImg.photoUrl,
+      category: 'Bags',
+      title: 'Blue Wildcraft backpack',
+      description: 'Left my royal-blue Wildcraft backpack in the Hostel B reading room after evening prep.',
+      color: 'Blue',
+      brand: 'Wildcraft',
+      location: 'Hostel B reading room',
+      date_lost_or_found: daysAgoDate(8),
+      created_at: daysAgoIso(8),
+      created_by: students[13].id,
+      status: 'reported',
+    },
+    // 3 LOST items with NO match
+    {
+      type: 'lost',
+      category: 'Other',
+      title: 'Green Yonex badminton racket',
+      description: 'Forgot my green Yonex graphite racket in a black half-cover beside court 2.',
+      color: 'Green',
+      brand: 'Yonex',
+      location: 'Sports Complex gym',
+      date_lost_or_found: daysAgoDate(7),
+      created_at: daysAgoIso(7),
+      created_by: students[1].id,
+      status: 'reported',
+    },
+    {
+      type: 'lost',
+      category: 'Accessories',
+      title: 'Yellow umbrella with wooden handle',
+      description: 'Left a compact yellow umbrella with a curved wooden handle by Bus stop gate 2.',
+      color: 'Yellow',
+      brand: 'Sun',
+      location: 'Bus stop gate 2',
+      date_lost_or_found: daysAgoDate(11),
+      created_at: daysAgoIso(11),
+      created_by: students[2].id,
+      status: 'reported',
+    },
+    {
+      type: 'lost',
+      category: 'Accessories',
+      title: 'Purple eyeglasses in hard case',
+      description: 'Misplaced reading spectacles inside a matte purple hard shell case at Block C canteen.',
+      color: 'Purple',
+      brand: 'Lenskart',
+      location: 'Block C canteen',
+      date_lost_or_found: daysAgoDate(15),
+      created_at: daysAgoIso(15),
+      created_by: students[3].id,
       status: 'reported',
     },
   ]
+
   const lostItems = []
-  for (const s of lostSpecs) lostItems.push(await ensureLostItem(s))
-
-  // 8 FOUND items in custodian inventory (Black earbuds left UNCLAIMED)
-  const foundSpecs = [
-    {
-      type: 'found',
-      category: 'Electronics',
-      title: 'Black earbuds with charging case',
-      description: 'Matte black wireless earbuds in charging case found near Library study desks.',
-      color: 'black',
-      location: 'Library',
-      date_lost_or_found: today,
-      created_by: custodianId,
-      custodian_id: custodianId,
-      photo_url: foundEarbudsImg.photoUrl,
-      original_photo_path: foundEarbudsImg.originalPhotoPath,
-      status: 'in_stock',
-      tag_number: 'DEMO-FOUND-001',
-      shelf_location: 'Shelf-A1',
-      hidden_details: JSON.stringify([
-        { id: 'q_1', question: 'What sticker or mark is inside the charging case lid?', answer: 'Silver star sticker' },
-        { id: 'q_2', question: 'Which ear tip is mismatched or missing?', answer: 'Left medium silicone tip' },
-      ]),
-    },
-    {
-      type: 'found',
-      category: 'Other',
-      title: 'Blue water bottle',
-      description: 'Insulated blue bottle found on Cafeteria table.',
-      color: 'blue',
-      location: 'Cafeteria',
-      date_lost_or_found: today,
-      created_by: custodianId,
-      custodian_id: custodianId,
-      photo_url: foundBottleImg.photoUrl,
-      original_photo_path: foundBottleImg.originalPhotoPath,
-      status: 'in_stock',
-      tag_number: 'DEMO-FOUND-002',
-      shelf_location: 'Shelf-B4',
-      hidden_details: JSON.stringify([
-        { id: 'q_1', question: 'What brand name is stamped on the base?', answer: 'HydroFlask' },
-      ]),
-    },
-    {
-      type: 'found',
-      category: 'Documents',
-      title: 'Student ID card (found)',
-      description: 'University student ID card found near Gym reception.',
-      color: 'white',
-      location: 'Gym',
-      date_lost_or_found: today,
-      created_by: custodianId,
-      custodian_id: custodianId,
-      photo_url: foundIdImg.photoUrl,
-      original_photo_path: foundIdImg.originalPhotoPath,
-      status: 'in_stock',
-      tag_number: 'DEMO-FOUND-003',
-      shelf_location: 'Safe-C2',
-      hidden_details: JSON.stringify([
-        { id: 'q_1', question: 'What are the last 4 digits on the student ID card?', answer: '4829' },
-      ]),
-    },
-    {
-      type: 'found',
-      category: 'Electronics',
-      title: 'Grey laptop charger',
-      description: 'USB-C 65W laptop power adapter found plugged in Auditorium row C.',
-      color: 'grey',
-      location: 'Auditorium',
-      date_lost_or_found: today,
-      created_by: custodianId,
-      custodian_id: custodianId,
-      photo_url: foundChargerImg.photoUrl,
-      original_photo_path: foundChargerImg.originalPhotoPath,
-      status: 'in_stock',
-      tag_number: 'DEMO-FOUND-004',
-      shelf_location: 'Shelf-C1',
-      hidden_details: JSON.stringify([
-        { id: 'q_1', question: 'What initials are written on the cable velcro strap?', answer: 'RK' },
-      ]),
-    },
-    {
-      type: 'found',
-      category: 'Other',
-      title: 'Brown leather wallet',
-      description: 'Bifold brown leather wallet turned in outside Main Gate.',
-      color: 'brown',
-      location: 'Main Gate',
-      date_lost_or_found: today,
-      created_by: custodianId,
-      custodian_id: custodianId,
-      photo_url: foundWalletImg.photoUrl,
-      original_photo_path: foundWalletImg.originalPhotoPath,
-      status: 'in_stock',
-      tag_number: 'DEMO-FOUND-005',
-      shelf_location: 'Safe-D1',
-      hidden_details: JSON.stringify([
-        { id: 'q_1', question: 'What card is tucked inside the transparent slot?', answer: 'Metro transit card' },
-      ]),
-    },
-    {
-      type: 'found',
-      category: 'Keys',
-      title: 'Set of keys with red tag',
-      description: 'Keyring with two silver keys and a plastic tag found in Parking Lot B.',
-      color: 'red',
-      location: 'Parking Lot B',
-      date_lost_or_found: today,
-      created_by: custodianId,
-      custodian_id: custodianId,
-      photo_url: foundKeysImg.photoUrl,
-      original_photo_path: foundKeysImg.originalPhotoPath,
-      status: 'in_stock',
-      tag_number: 'DEMO-FOUND-006',
-      shelf_location: 'Hook-K2',
-      hidden_details: JSON.stringify([
-        { id: 'q_1', question: 'What room number is handwritten on the red key tag?', answer: 'B-204' },
-      ]),
-    },
-    {
-      type: 'found',
-      category: 'Other',
-      title: 'Black umbrella',
-      description: 'Compact folding black umbrella left outside Science Block.',
-      color: 'black',
-      location: 'Science Block',
-      date_lost_or_found: today,
-      created_by: custodianId,
-      custodian_id: custodianId,
-      photo_url: foundUmbrellaImg.photoUrl,
-      original_photo_path: foundUmbrellaImg.originalPhotoPath,
-      status: 'in_stock',
-      tag_number: 'DEMO-FOUND-007',
-      shelf_location: 'Rack-U1',
-      hidden_details: JSON.stringify([
-        { id: 'q_1', question: 'What word or logo is printed on the handle strap?', answer: 'Wildcraft' },
-      ]),
-    },
-    {
-      type: 'found',
-      category: 'Other',
-      title: 'Spiral notebook',
-      description: 'Hardcover ruled spiral notebook left in Lecture Hall 3.',
-      color: 'amber',
-      location: 'Lecture Hall 3',
-      date_lost_or_found: today,
-      created_by: custodianId,
-      custodian_id: custodianId,
-      photo_url: foundNotebookImg.photoUrl,
-      original_photo_path: foundNotebookImg.originalPhotoPath,
-      status: 'in_stock',
-      tag_number: 'DEMO-FOUND-008',
-      shelf_location: 'Shelf-D3',
-      hidden_details: JSON.stringify([
-        { id: 'q_1', question: 'What course code is written on the first page?', answer: 'CS-302' },
-      ]),
-    },
-  ]
-  const foundItems = []
-  for (const s of foundSpecs) foundItems.push(await ensureFoundItem(s))
-
-  // 1 PENDING claim on DEMO-FOUND-005 ("Brown leather wallet") for admin review
-  const walletItem = foundItems[4]
-  const { data: existingPending } = await supabaseAdmin
-    .from('claims')
-    .select('id, claim_status')
-    .eq('item_id', walletItem.id)
-    .eq('claimant_id', claimantId)
-    .in('claim_status', ['pending', 'approved', 'admin_review'])
-    .limit(1)
-    .maybeSingle()
-
-  if (!existingPending) {
-    const pendingRes = await claimService.submitClaim({
-      itemId: walletItem.id,
-      claimantId,
-      answers: { q_1: 'Metro transit card' },
-    })
-    if (!pendingRes.success) {
-      throw new Error(`Failed creating pending claim on wallet: ${pendingRes.error}`)
-    }
+  for (const spec of lostSpecs) {
+    lostItems.push(await ensureLostItem(spec))
   }
 
-  // Historical RETURNED items created via the real flow so dashboard, inventory &
-  // 6 leaderboard finders (1 to 5 returns each) have authentic audit_logs, handovers & points_events.
-  const returnedTemplates = [
-    { title: 'Silver wristwatch', category: 'Accessories', color: 'silver', location: 'Library' },
-    { title: 'Graphing calculator', category: 'Electronics', color: 'black', location: 'Math Block' },
-    { title: 'Denim jacket', category: 'Clothing', color: 'blue', location: 'Cafeteria' },
-    { title: 'Prescription glasses', category: 'Accessories', color: 'brown', location: 'Auditorium' },
-    { title: 'Mechanical keyboard', category: 'Electronics', color: 'white', location: 'Lab 2' },
-  ]
-
-  let retIndex = 1
-  const returnedItems = []
-  for (let fIdx = 0; fIdx < finders.length; fIdx += 1) {
-    const finder = finders[fIdx]
-    const otherClaimant = finders[(fIdx + 1) % finders.length].id
-    for (let k = 0; k < finder.returns; k += 1) {
-      const tpl = returnedTemplates[(retIndex - 1) % returnedTemplates.length]
-      const tagNumber = `DEMO-RET-${String(retIndex).padStart(3, '0')}`
-      const itemTitle = retIndex <= 5 ? tpl.title : `${tpl.title} #${retIndex}`
-      const rItem = await ensureReturnedViaRealFlow({
-        tagNumber,
-        title: itemTitle,
-        category: tpl.category,
-        color: tpl.color,
-        location: tpl.location,
-        finderId: finder.id,
-        claimantId: otherClaimant,
-        adminId,
-        custodianId,
-        photoData: histImg,
-        today,
-      })
-      returnedItems.push(rItem)
-      retIndex += 1
-    }
-  }
-
-  // Two on-behalf demo items: one unlinked proxy ("Rahul Verma", ID 12622756) and one for an existing demo member (STU-2026-101)
-  const ensureOnBehalfDemoItem = async ({ tagNumber, studentId, fullName, title, category, color, brand, location, description, hiddenDetails, shelfLocation }) => {
-    const { data: existing } = await supabaseAdmin
-      .from('items')
-      .select('id, title, status, tag_number')
-      .eq('tag_number', tagNumber)
+  // Claims on active found items: 3 PENDING, 1 ADMIN_REVIEW, 1 REJECTED (leaving DEMO-FOUND-001, 002, 008, 009, 010, 011 + PROXY unclaimed)
+  const ensureClaimState = async (itemId, claimantId, answers, desiredState, remarks = '', itemCustodianId = custodian1Id) => {
+    const { data: existingClaim } = await supabaseAdmin
+      .from('claims')
+      .select('id, claim_status')
+      .eq('item_id', itemId)
+      .eq('claimant_id', claimantId)
+      .order('created_at', { ascending: false })
+      .limit(1)
       .maybeSingle()
-    if (existing) return existing
 
-    const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('create_item_on_behalf', {
-      p_staff_id: custodianId,
-      p_student_id: studentId,
-      p_full_name: fullName,
-      p_type: 'found',
-      p_category: category,
-      p_title: title,
-      p_description: description,
-      p_color: color,
-      p_brand: brand,
-      p_date_lost_or_found: today,
-      p_location: location,
-      p_hidden_details: hiddenDetails,
-      p_photo_url: null,
-    })
-    if (rpcErr || !rpcRes?.item?.id) {
-      throw new Error(`Failed seeding on-behalf item ${tagNumber}: ${rpcErr?.message || 'unknown error'}`)
+    if (existingClaim && existingClaim.claim_status === desiredState) {
+      return existingClaim
     }
-    const { data: updated, error: updErr } = await supabaseAdmin
-      .from('items')
-      .update({ tag_number: tagNumber, shelf_location: shelfLocation, status: 'in_stock' })
-      .eq('id', rpcRes.item.id)
-      .select('id, title, status, tag_number')
-      .single()
-    if (updErr) throw new Error(`Failed tagging on-behalf item ${tagNumber}: ${updErr.message}`)
-    return updated
+
+    const res = existingClaim
+      ? { success: true, data: existingClaim }
+      : await claimService.submitClaim({ itemId, claimantId, answers })
+
+    if (!res.success || !res.data?.id) {
+      throw new Error(`submitClaim failed for ${itemId}: ${res.error}`)
+    }
+
+    if (desiredState === CLAIM_STATUSES.PENDING) {
+      return res.data
+    }
+
+    if (desiredState === CLAIM_STATUSES.REJECTED) {
+      const rej = await claimService.reviewClaim({
+        claimId: res.data.id,
+        reviewerId: adminId,
+        decision: 'rejected',
+        adminRemarks: remarks,
+      })
+      if (!rej.success) throw new Error(`reject failed: ${rej.error}`)
+      return rej.data
+    }
+
+    if (desiredState === CLAIM_STATUSES.ADMIN_REVIEW) {
+      let otp = '000000'
+      if (res.data.claim_status !== CLAIM_STATUSES.APPROVED) {
+        const app = await claimService.reviewClaim({
+          claimId: res.data.id,
+          reviewerId: adminId,
+          decision: 'approved',
+          adminRemarks: 'Issued OTP for verification',
+          autoGenerateOtp: true,
+        })
+        if (!app.success || !app.data?.handover?.otp) throw new Error(`approve failed: ${app.error}`)
+        otp = app.data.handover.otp
+      }
+      const wrongOtp = otp === '000000' ? '111111' : '000000'
+      for (let i = 0; i < 3; i += 1) {
+        await handoverService.verifyHandoverOtp({
+          claimId: res.data.id,
+          otp: wrongOtp,
+          custodianId: itemCustodianId,
+          idVerified: true,
+        })
+      }
+      return { id: res.data.id, claim_status: CLAIM_STATUSES.ADMIN_REVIEW }
+    }
+
+    return res.data
   }
 
-  const proxyNoAccount = await ensureOnBehalfDemoItem({
-    tagNumber: 'DEMO-PROXY-001',
-    studentId: '12622756',
-    fullName: 'Rahul Verma',
-    title: 'TI-84 Plus scientific calculator',
-    category: 'Electronics',
-    color: 'Black',
-    brand: 'Texas Instruments',
-    location: 'Academic Block B',
-    description: 'Black graphing calculator turned in at the Academic Block desk.',
-    hiddenDetails: 'Initials RV written under the slide cover',
-    shelfLocation: 'Shelf A-9',
-  })
+  await ensureClaimState(foundItems[2].id, students[1].id, { q_1: 'Bottom right rim', q_2: 'D.M.' }, CLAIM_STATUSES.PENDING)
+  await ensureClaimState(foundItems[3].id, students[2].id, { q_1: 'Formula for Laplace transform', q_2: 'Yellow tape' }, CLAIM_STATUSES.PENDING)
+  await ensureClaimState(foundItems[4].id, students[3].id, { q_1: 'Metro smart card', q_2: 'Passport photo and library receipt' }, CLAIM_STATUSES.PENDING)
+  await ensureClaimState(foundItems[5].id, students[4].id, { q_1: 'Spiral Data Structures notebook', q_2: 'Mini compass keyring' }, CLAIM_STATUSES.ADMIN_REVIEW, '', custodian2Id)
+  await ensureClaimState(
+    foundItems[6].id,
+    students[5].id,
+    { q_1: 'Unknown date', q_2: 'Blue hand' },
+    CLAIM_STATUSES.REJECTED,
+    'Serial number and second-hand colour did not match desk records.'
+  )
 
-  const proxyExistingMember = await ensureOnBehalfDemoItem({
-    tagNumber: 'DEMO-PROXY-002',
-    studentId: 'STU-2026-101',
-    fullName: 'Ananya Sharma',
-    title: 'Red insulated lunchbox',
-    category: 'Other',
-    color: 'Red',
-    brand: 'Milton',
-    location: 'Student Center',
-    description: 'Red fabric zip lunchbox handed in at the Student Center.',
-    hiddenDetails: 'Blue steel spoon inside front mesh pocket',
-    shelfLocation: 'Shelf B-7',
-  })
+  // 10 RETURNED items via REAL flow spread across 6 finders (student2..student7 -> 3,2,2,1,1,1 = 10; student1 has 0)
+  const returnPlans = [
+    { finderIdx: 1, title: 'Wireless presentation clicker', cat: 'Electronics', color: 'Black', brand: 'Logitech', loc: 'Lecture Hall 4', days: 19 },
+    { finderIdx: 1, title: 'Stainless steel lunch tiffin', cat: 'Other', color: 'Silver', brand: 'Milton', loc: 'Block C canteen', days: 18 },
+    { finderIdx: 1, title: 'USB-C hub adapter', cat: 'Electronics', color: 'Grey', brand: 'Anker', loc: 'Central Library 2nd floor', days: 17 },
+    { finderIdx: 2, title: 'Denim zip hoodie', cat: 'Clothing', color: 'Blue', brand: 'Levis', loc: 'Sports Complex gym', days: 16 },
+    { finderIdx: 2, title: 'Graphite mechanical pencil set', cat: 'Books', color: 'Black', brand: 'Pentel', loc: 'Hostel B reading room', days: 15 },
+    { finderIdx: 3, title: 'Red sports water flask', cat: 'Bottles', color: 'Red', brand: 'Decathlon', loc: 'Sports Complex gym', days: 14 },
+    { finderIdx: 3, title: 'Hostel bicycle padlock key', cat: 'Keys', color: 'Silver', brand: 'Hero', loc: 'Bus stop gate 2', days: 13 },
+    { finderIdx: 4, title: 'Canvas tote bag', cat: 'Bags', color: 'Tan', brand: 'Fabindia', loc: 'Admin building', days: 11 },
+    { finderIdx: 5, title: 'Wired over-ear headphones', cat: 'Electronics', color: 'Black', brand: 'Sony', loc: 'Central Library 2nd floor', days: 9 },
+    { finderIdx: 6, title: 'Engineering drawing tube', cat: 'Other', color: 'Black', brand: 'Camlin', loc: 'Lecture Hall 4', days: 7 },
+  ]
 
-  const { data: leaderboard } = await supabaseAdmin.rpc('get_finder_leaderboard', { p_period: 'all' })
+  const returnedItems = []
+  for (let i = 0; i < returnPlans.length; i += 1) {
+    const plan = returnPlans[i]
+    const finderId = students[plan.finderIdx].id
+    const claimantId = students[(plan.finderIdx + 5) % students.length].id
+    returnedItems.push(
+      await ensureReturnedViaRealFlow({
+        tagNumber: `DEMO-RET-${String(i + 1).padStart(3, '0')}`,
+        title: plan.title,
+        category: plan.cat,
+        color: plan.color,
+        brand: plan.brand,
+        location: plan.loc,
+        finderId,
+        claimantId,
+        adminId,
+        custodianId: i % 2 === 0 ? custodian1Id : custodian2Id,
+        daysAgo: plan.days,
+      })
+    )
+  }
+
+  const { data: leaderboard, error: lbErr } = await supabaseAdmin.rpc('get_finder_leaderboard', { p_period: 'all' })
+  if (lbErr) throw new Error(`Leaderboard query failed: ${lbErr.message}`)
 
   console.log('=== Demo Seed Complete ===')
-  console.log(`LOST items (${lostItems.length}): ${lostItems.map((i) => `${i.title} [${i.status}]`).join(', ')}`)
-  console.log(`FOUND items (${foundItems.length}): ${foundItems.map((i) => `${i.title} [${i.status}]`).join(', ')}`)
-  console.log(`ON-BEHALF items (2): ${proxyNoAccount.title} [${proxyNoAccount.tag_number}], ${proxyExistingMember.title} [${proxyExistingMember.tag_number}]`)
-  console.log(`RETURNED items (${returnedItems.length}, top 5: ${returnedItems.slice(0, 5).map((i) => i.title).join(', ')})`)
+  console.log(`Staff (3): ${STAFF_ACCOUNTS.map((s) => `${s.email} (${s.role})`).join(', ')}`)
+  console.log(`Students (14): student1@demo.local .. student14@demo.local`)
+  console.log(`FOUND in custody (12, incl. DEMO-PROXY-001): ${foundItems.map((i) => i.title).join(', ')}`)
+  console.log(`LOST items (8): ${lostItems.map((i) => i.title).join(', ')}`)
+  console.log(`RETURNED items (10): ${returnedItems.map((i) => i.title).join(', ')}`)
   console.log('Leaderboard:', JSON.stringify(leaderboard))
-  console.log('\nDemo Logins (shared password: ' + DEMO_PASSWORD + '):')
-  console.log(`  member   : ${mainUsers.member.email} (${mainUsers.member.fullName})`)
-  console.log(`  custodian: ${mainUsers.custodian.email} (${mainUsers.custodian.fullName})`)
-  console.log(`  admin    : ${mainUsers.admin.email} (${mainUsers.admin.fullName})`)
-  console.log('Main Demo Answers (Black earbuds with charging case): Silver star sticker | Left medium silicone tip')
+  console.log('Demo password: read from DEMO_PASSWORD in .env.local (not printed).')
 }
 
 main().catch((err) => {
