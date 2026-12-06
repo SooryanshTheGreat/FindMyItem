@@ -97,7 +97,7 @@ export function CollectorCard({
 
   return (
     <div
-      className={`rounded-3xl border p-6 sm:p-7 shadow-md space-y-5 transition-colors duration-300 ${activeDesign.wrapper}`}
+      className={`rounded-3xl border p-6 sm:p-7 shadow-md space-y-5 overflow-hidden transition-colors duration-300 ${activeDesign.wrapper}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent-400">
@@ -121,14 +121,14 @@ export function CollectorCard({
         </div>
       </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-5">
+        <div className="flex items-center gap-4 min-w-0 flex-1 basis-56">
           <FantasyRankCrest level={rank.level} size={88} className="shrink-0" />
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-accent-400">
               Lv.{rank.level} · {rank.title}
             </p>
-            <h3 className="font-display text-2xl sm:text-3xl font-semibold text-white">
+            <h3 className="font-display text-2xl sm:text-3xl font-semibold text-white break-words">
               {holderName}
             </h3>
             <div className="flex flex-wrap gap-1.5 pt-1">
@@ -144,13 +144,10 @@ export function CollectorCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:min-w-[14rem]">
+        <div className="grid grid-cols-2 gap-3 w-full sm:w-auto sm:min-w-[13rem] shrink-0">
           <div className={`rounded-2xl border p-3.5 ${activeDesign.panel}`}>
             <p className={`text-[11px] uppercase tracking-wider ${activeDesign.muted}`}>Karma</p>
             <p className="font-display text-3xl font-semibold text-white mt-0.5">{points}</p>
-            <p className={`text-[10px] mt-1 ${activeDesign.muted}`}>
-              100 for delivering to the desk, 100 when the owner collected
-            </p>
           </div>
           <div className={`rounded-2xl border p-3.5 ${activeDesign.panel}`}>
             <p className={`text-[11px] uppercase tracking-wider ${activeDesign.muted}`}>Returns</p>
@@ -160,6 +157,10 @@ export function CollectorCard({
           </div>
         </div>
       </div>
+
+      <p className={`text-[11px] ${activeDesign.muted}`}>
+        100 for delivering to the desk, 100 when the owner collected
+      </p>
 
       <div className="space-y-1.5">
         <div className={`flex justify-between text-xs ${activeDesign.muted}`}>
